@@ -69,11 +69,12 @@ Run this on Linux (the releases are built on `ubuntu-latest`).
 
    ```bash
    cd publish
-   sha256sum -c --quiet --ignore-missing /path/to/SHA256SUMS.txt && echo "reproduced"
+   grep -v 'staticwebassets.endpoints.json$' /path/to/SHA256SUMS.txt      | sha256sum -c --quiet --ignore-missing - && echo "reproduced"
    ```
 
-   Expect exactly one `FAILED` line per archive, for `EsbDemo.Web.staticwebassets.endpoints.json`
-   (see below). Check that file with its `Last-Modified` values blanked on both sides:
+   The `grep -v` leaves out `EsbDemo.Web.staticwebassets.endpoints.json`, the one file per archive
+   that never matches byte for byte (see below), so a correct rebuild exits 0 and prints
+   `reproduced`. Check that file with its `Last-Modified` values blanked on both sides:
 
    ```bash
    blank() { sed -E 's/("Name":"Last-Modified","Value":")[^"]*"/\1"/g' "$1"; }
