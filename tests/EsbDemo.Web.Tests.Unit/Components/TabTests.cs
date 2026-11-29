@@ -242,6 +242,31 @@ public sealed class TabTests : ComponentTestBase
 
 
     [Fact]
+    public void ErpTab_when_the_previewed_number_is_taken_before_saving_saves_with_the_next_free_number()
+    {
+        var cut = Render<ErpTab>();
+        cut.Find(".erp-roster-new").Click();
+        Assert.Contains("CUST0006", cut.Find(".erp-terminal").TextContent, StringComparison.Ordinal);
+
+        // Another session saves CUST0006 while this form is open.
+        Query<ErpDbContext, int>(db =>
+        {
+            db.CustMast.Add(new CustMast { CustNum = "CUST0006", Name = "Other Session", CustType = "GEN" });
+            return db.SaveChanges();
+        });
+
+        cut.FindAll(".erp-input")[0].Input("Hooli");
+        ByText(cut, ".erp-key", "[F2=SAVE]").Click();
+
+        Assert.Equal("Hooli", Query<ErpDbContext, string>(db => db.CustMast.Single(c => c.CustNum == "CUST0007").Name));
+        Assert.Equal("Other Session", Query<ErpDbContext, string>(db => db.CustMast.Single(c => c.CustNum == "CUST0006").Name));
+        Assert.Contains("CUST0007", cut.Find(".erp-terminal").TextContent, StringComparison.Ordinal);
+        Assert.Equal("CUST0007", Assert.Single(SentBy("ERP")).CorrelationId);
+    }
+
+
+
+    [Fact]
     public void ErpTab_when_a_new_customer_has_type_terms_and_credit_upper_cases_them_and_parses_the_credit_limit()
     {
         var cut = Render<ErpTab>();
