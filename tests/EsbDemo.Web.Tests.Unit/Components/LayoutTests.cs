@@ -79,6 +79,40 @@ public sealed class LayoutTests : ComponentTestBase
 
 
     [Fact]
+    public void AppPanel_when_the_bus_changes_outside_the_panel_re_renders_its_state_and_queue()
+    {
+        var cut = Render<AppPanel>();
+
+        Monitor.SetOnline("ERP", false);
+        Monitor.Publish("account.updated", "CRM", "corr-1", Fields(("CustomerId", "CUST0001"), ("Name", "Acme")));
+
+        cut.WaitForAssertion(() => Assert.Equal("1 queued", cut.Find(".queued-badge").TextContent));
+        Assert.Equal("Offline", cut.FindAll(".btn-toggle")[1].TextContent.Trim());
+        Assert.All
+        (
+            cut.FindAll(".app-card")[1].QuerySelectorAll(".btn-action"),
+            b => Assert.True(b.HasAttribute("disabled"))
+        );
+    }
+
+
+
+    [Fact]
+    public void AppPanel_when_the_source_goes_offline_while_its_dialog_is_open_publishes_nothing()
+    {
+        var cut = Render<AppPanel>();
+
+        ByText(cut, ".btn-action", "Customer Created").Click();
+        cut.FindAll(".dialog-input")[0].Input("CUST4321");
+        Monitor.SetOnline("ERP", false);
+        cut.Find(".btn-submit").Click();
+
+        Assert.Empty(SentBy("ERP"));
+    }
+
+
+
+    [Fact]
     public void AppPanel_when_a_dialog_is_sent_publishes_with_a_correlation_id_per_app_style()
     {
         var cut = Render<AppPanel>();

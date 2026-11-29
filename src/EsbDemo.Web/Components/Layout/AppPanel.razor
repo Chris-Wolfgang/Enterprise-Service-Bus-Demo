@@ -1,5 +1,6 @@
 @inject ConfigService Config
 @inject MonitorService Monitor
+@implements IDisposable
 
 @foreach (var app in Config.Apps.OrderBy(a => a.DisplayOrder))
 {
@@ -45,6 +46,32 @@
 @code {
     private ActionDialog? _dialog;
 
+    /// <summary>
+    /// Subscribes to <see cref="MonitorService.OnChanged"/> so the panel's online state, queued badges
+    /// and action buttons follow the bus, including changes made from a tab, an auto-response or
+    /// another browser session.
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        Monitor.OnChanged += OnMonitorChanged;
+    }
+
+
+
+    /// <summary>
+    /// Unsubscribes from <see cref="MonitorService.OnChanged"/>.
+    /// </summary>
+    public void Dispose()
+    {
+        Monitor.OnChanged -= OnMonitorChanged;
+    }
+
+
+
+    private void OnMonitorChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+
+
     private void ToggleOnline(string appName)
     {
         Monitor.SetOnline(appName, !Monitor.IsOnline(appName));
@@ -57,6 +84,10 @@
 
     private async Task HandleDialogSubmit(ActionDialogResult result)
     {
+        // The system may have gone offline (here or in another session) while the dialog was open.
+        if (!Monitor.IsOnline(result.SourceApp))
+            return;
+
         var correlationId = GenerateCorrelationId(result.SourceApp, result.Topic, result.Fields);
 
         // Apply the message to the sending system's own database too: the panel bypasses that
