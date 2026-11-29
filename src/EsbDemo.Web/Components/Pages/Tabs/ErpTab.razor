@@ -234,12 +234,8 @@
 
     private void StartNew()
     {
-        // The ERP auto-response also mints CUSTnnnn numbers, so skip any that are already taken.
-        var nextNum = _customers.Count + 1;
-        while (_customers.Exists(c => c.CustNum == $"CUST{nextNum:D4}"))
-            nextNum++;
-
-        _newCustNum  = $"CUST{nextNum:D4}";
+        // A preview only: SaveNew picks the number again against the database.
+        _newCustNum  = NextFreeCustNum(_customers.Select(c => c.CustNum));
         _editName    = "";
         _editEmail   = "";
         _editPhone   = "";
@@ -258,7 +254,7 @@
         var now = Clock.GetUtcNow().UtcDateTime;
         var cust = new CustMast
         {
-            CustNum    = _newCustNum,
+            CustNum    = string.Empty,
             Name       = _editName,
             Email      = string.IsNullOrWhiteSpace(_editEmail) ? null : _editEmail,
             Phone      = string.IsNullOrWhiteSpace(_editPhone) ? null : _editPhone,
@@ -270,11 +266,23 @@
             ModDate    = now
         };
 
-        await using (var db = await DbFactory.CreateDbContextAsync())
+        // The customer master is shared by every session, and the number shown since StartNew may have
+        // been taken since (by another session, or by a customer that arrived over the bus). Pick it
+        // again from the database, one save at a time, so two saves never insert the same key.
+        await NewCustomerGate.WaitAsync();
+        try
         {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            cust.CustNum = NextFreeCustNum(await db.CustMast.Select(c => c.CustNum).ToListAsync());
             db.CustMast.Add(cust);
             await db.SaveChangesAsync();
         }
+        finally
+        {
+            NewCustomerGate.Release();
+        }
+
+        _newCustNum = cust.CustNum;
 
         _customers = await LoadAsync();
 
@@ -282,6 +290,20 @@
         _mode = ErpMode.Detail;
 
         Connector.PublishNew(cust);
+    }
+
+    // Serializes New Customer saves across sessions: the tab is per circuit, the database is not.
+    private static readonly SemaphoreSlim NewCustomerGate = new(1, 1);
+
+    // The ERP auto-response also mints CUSTnnnn numbers, so skip any that are already taken.
+    private static string NextFreeCustNum(IEnumerable<string> taken)
+    {
+        var used = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
+        var nextNum = used.Count + 1;
+        while (used.Contains($"CUST{nextNum:D4}"))
+            nextNum++;
+
+        return $"CUST{nextNum:D4}";
     }
 
     private void CancelNew()
