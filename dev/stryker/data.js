@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795357020154,
+  "lastUpdate": 1795933106366,
   "repoUrl": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo",
   "entries": {
     "Mutation score": [
@@ -132,6 +132,43 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/commit/d25ccdd956b4060f554c1408e08a6e9cc3de53f8"
         },
         "date": 1795357018138,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "Mutation score (tests/EsbDemo.Core.Tests.Unit (defaults))",
+            "value": 100,
+            "unit": "%"
+          },
+          {
+            "name": "Mutation score (tests/EsbDemo.Tests.Fuzz (defaults))",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Mutation score (tests/EsbDemo.Web.Tests.Unit (defaults))",
+            "value": 0,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]",
+            "email": "49699333+dependabot[bot]@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "ef749b465212874d0b99e3221a0e4744ed638f79",
+          "message": "Bump the dotnet-dependencies group with 7 updates (#273)\n\nBumps cyclonedx from 6.3.1 to 6.3.2\nBumps dotnet-reportgenerator-globaltool from 5.6.0 to 5.6.1\nBumps jetbrains.resharper.globaltools from 2026.3.0 to 2026.3.0.2\nBumps Meziantou.Analyzer from 3.0.341 to 3.0.342\nBumps Microsoft.Extensions.Diagnostics.Testing from 11.0.0 to 11.0.1\nBumps Microsoft.Extensions.TimeProvider.Testing from 11.0.0 to 11.0.1\nBumps SonarAnalyzer.CSharp from 10.36.0.15337 to 10.37.0.15768\n\n---\nupdated-dependencies:\n- dependency-name: cyclonedx\n  dependency-version: 6.3.2\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n  dependency-group: dotnet-dependencies\n- dependency-name: dotnet-reportgenerator-globaltool\n  dependency-version: 5.6.1\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n  dependency-group: dotnet-dependencies\n- dependency-name: jetbrains.resharper.globaltools\n  dependency-version: 2026.3.0.2\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n  dependency-group: dotnet-dependencies\n- dependency-name: Meziantou.Analyzer\n  dependency-version: 3.0.342\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n  dependency-group: dotnet-dependencies\n- dependency-name: Microsoft.Extensions.Diagnostics.Testing\n  dependency-version: 11.0.1\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n  dependency-group: dotnet-dependencies\n- dependency-name: Microsoft.Extensions.TimeProvider.Testing\n  dependency-version: 11.0.1\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n  dependency-group: dotnet-dependencies\n- dependency-name: Microsoft.Extensions.TimeProvider.Testing\n  dependency-version: 11.0.1\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n  dependency-group: dotnet-dependencies\n- dependency-name: SonarAnalyzer.CSharp\n  dependency-version: 10.37.0.15768\n  dependency-type: direct:production\n  update-type: version-update:semver-minor\n  dependency-group: dotnet-dependencies\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: Chris Wolfgang <210299580+Chris-Wolfgang@users.noreply.github.com>",
+          "timestamp": "2026-11-28T02:19:52Z",
+          "url": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/commit/ef749b465212874d0b99e3221a0e4744ed638f79"
+        },
+        "date": 1795933104375,
         "tool": "customBiggerIsBetter",
         "benches": [
           {
