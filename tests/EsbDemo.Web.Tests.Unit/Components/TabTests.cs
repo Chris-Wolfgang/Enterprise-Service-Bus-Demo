@@ -45,6 +45,29 @@ public sealed class TabTests : ComponentTestBase
 
 
     [Fact]
+    public void CrmTab_when_a_save_has_a_blank_name_keeps_editing_and_blank_contacts_are_stored_as_not_set()
+    {
+        var cut = Render<CrmTab>();
+
+        cut.FindAll("tbody tr")[0].Click();
+        cut.FindAll(".cell-input")[0].Input("  ");
+        cut.Find(".btn-save").Click();
+        Assert.Equal(3, cut.FindAll(".cell-input").Count);
+        Assert.Empty(SentBy("CRM"));
+
+        cut.FindAll(".cell-input")[0].Input("Acme Renamed");
+        cut.FindAll(".cell-input")[1].Input(string.Empty);
+        cut.FindAll(".cell-input")[2].Input(" ");
+        cut.Find(".btn-save").Click();
+
+        var saved = Query<CrmDbContext, CrmAccount>(db => db.Accounts.Single(a => a.AccountNumber == "CUST0001"));
+        Assert.Equal(("Acme Renamed", (string?)null, (string?)null), (saved.Name, saved.EMailAddress1, saved.Telephone1));
+        Assert.Single(SentBy("CRM"));
+    }
+
+
+
+    [Fact]
     public void CrmTab_when_the_editing_row_is_clicked_again_or_cancelled_closes_the_editor()
     {
         var cut = Render<CrmTab>();
@@ -144,6 +167,30 @@ public sealed class TabTests : ComponentTestBase
         Assert.Equal(("ACME RENAMED", "ap@acme.com", "555-2222"), (saved.Name, saved.Email, saved.Phone));
         Assert.Equal("account.updated", Assert.Single(SentBy("ERP")).Topic);
         Assert.Empty(cut.FindAll(".erp-input"));
+    }
+
+
+
+    [Fact]
+    public void ErpTab_when_a_save_has_a_blank_name_keeps_editing_and_blank_contacts_are_stored_as_not_set()
+    {
+        var cut = Render<ErpTab>();
+        cut.FindAll(".erp-roster-row")[0].Click();
+
+        ByText(cut, ".erp-key", "[F1=EDIT]").Click();
+        cut.FindAll(".erp-input")[0].Input(string.Empty);
+        ByText(cut, ".erp-key", "[F2=SAVE]").Click();
+        Assert.NotEmpty(cut.FindAll(".erp-input"));
+        Assert.Empty(SentBy("ERP"));
+
+        cut.FindAll(".erp-input")[0].Input("ACME RENAMED");
+        cut.FindAll(".erp-input")[1].Input(string.Empty);
+        cut.FindAll(".erp-input")[2].Input(string.Empty);
+        ByText(cut, ".erp-key", "[F2=SAVE]").Click();
+
+        var saved = Query<ErpDbContext, CustMast>(db => db.CustMast.Single(c => c.CustNum == "CUST0001"));
+        Assert.Equal(("ACME RENAMED", (string?)null, (string?)null), (saved.Name, saved.Email, saved.Phone));
+        Assert.Single(SentBy("ERP"));
     }
 
 
@@ -319,6 +366,28 @@ public sealed class TabTests : ComponentTestBase
 
 
     [Fact]
+    public void ECommerceTab_when_a_save_has_a_blank_name_keeps_editing_and_a_blank_email_is_stored_as_not_set()
+    {
+        var cut = Render<ECommerceTab>();
+
+        cut.FindAll("tbody tr")[0].Click();
+        cut.FindAll(".cell-input")[0].Input(string.Empty);
+        cut.Find(".btn-save").Click();
+        Assert.NotEmpty(cut.FindAll(".cell-input"));
+        Assert.Empty(SentBy("eCommerce"));
+
+        cut.FindAll(".cell-input")[0].Input("Acme Shop");
+        cut.FindAll(".cell-input")[1].Input(string.Empty);
+        cut.Find(".btn-save").Click();
+
+        var saved = Query<ECommerceDbContext, ECommerceCustomer>(db => db.Customers.Single(c => c.CustNum == "CUST0001"));
+        Assert.Equal(("Acme Shop", (string?)null), (saved.Name, saved.Email));
+        Assert.Single(SentBy("eCommerce"));
+    }
+
+
+
+    [Fact]
     public void ECommerceTab_when_the_bus_deactivates_a_customer_refreshes_the_list()
     {
         var cut = Render<ECommerceTab>();
@@ -354,6 +423,29 @@ public sealed class TabTests : ComponentTestBase
         var saved = Query<CustomerPortalDbContext, PortalCustomer>(db => db.Customers.Single(c => c.CustNum == "CUST0001"));
         Assert.Equal(("Acme Portal", "me@acme.com", "555-7777"), (saved.Name, saved.Email, saved.Phone));
         Assert.Equal("account.updated", Assert.Single(SentBy("Customer Portal")).Topic);
+    }
+
+
+
+    [Fact]
+    public void CustomerPortalTab_when_a_save_has_a_blank_name_keeps_editing_and_blank_contacts_are_stored_as_not_set()
+    {
+        var cut = Render<CustomerPortalTab>();
+
+        cut.FindAll("tbody tr")[0].Click();
+        cut.FindAll(".cell-input")[0].Input(string.Empty);
+        cut.Find(".btn-save").Click();
+        Assert.NotEmpty(cut.FindAll(".cell-input"));
+        Assert.Empty(SentBy("Customer Portal"));
+
+        cut.FindAll(".cell-input")[0].Input("Acme Portal");
+        cut.FindAll(".cell-input")[1].Input(string.Empty);
+        cut.FindAll(".cell-input")[2].Input(string.Empty);
+        cut.Find(".btn-save").Click();
+
+        var saved = Query<CustomerPortalDbContext, PortalCustomer>(db => db.Customers.Single(c => c.CustNum == "CUST0001"));
+        Assert.Equal(("Acme Portal", (string?)null, (string?)null), (saved.Name, saved.Email, saved.Phone));
+        Assert.Single(SentBy("Customer Portal"));
     }
 
 

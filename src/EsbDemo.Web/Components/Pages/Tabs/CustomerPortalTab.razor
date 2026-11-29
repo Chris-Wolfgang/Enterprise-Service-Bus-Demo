@@ -135,9 +135,11 @@
         if (IsOffline) return;
         var cust = _customers.FirstOrDefault(c => c.CustNum == _editId);
         if (cust is null) return;
+        // A blank name would blank the customer in every system; keep the edit open instead.
+        if (string.IsNullOrWhiteSpace(_editName)) return;
         cust.Name = _editName;
-        cust.Email = _editEmail;
-        cust.Phone = _editPhone;
+        cust.Email = TabFields.BlankToNull(_editEmail);
+        cust.Phone = TabFields.BlankToNull(_editPhone);
         await UpdateAsync(cust);
         Connector.PublishAccountUpdated(cust);
         _editId = "";

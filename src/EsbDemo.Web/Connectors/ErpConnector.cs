@@ -144,7 +144,7 @@ public sealed class ErpConnector
         if (string.Equals(topic, "account.updated", StringComparison.Ordinal))
         {
             // ESB canonical field names map directly to ERP field names here
-            if (fields.TryGetValue("Name",  out var name))  cust.Name  = name;
+            if (fields.TryGetSet("Name",  out var name))  cust.Name  = name;
             if (fields.TryGetSet("Email", out var email)) cust.Email = email;
             if (fields.TryGetSet("Phone", out var phone)) cust.Phone = phone;
             cust.ModDate = _timeProvider.GetUtcNow().UtcDateTime;
