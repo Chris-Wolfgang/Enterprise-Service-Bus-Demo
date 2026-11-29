@@ -42,7 +42,7 @@ Run the app with `dotnet run --project src/EsbDemo.Web`.
 
 ### GitHub Integration
 - **Workflows**: `.github/workflows/pr.yaml` - Comprehensive CI/CD pipeline
-- **Issue Templates**: Bug reports (YAML) and feature requests (Markdown)
+- **Issue Templates**: Bug report, feature request and maintenance-task templates (YAML)
 - **PR Template**: Structured pull request template with checklists
 - **CODEOWNERS**: Default owner `@Chris-Wolfgang`, update usernames as needed
 - **Dependabot**: Configured for NuGet packages in all project directories
@@ -93,7 +93,7 @@ Branch protection rules are configured by running the local PowerShell script `s
 
 ### GitHub Directory (`.github/`)
 - `workflows/pr.yaml` - Main CI/CD pipeline
-- `ISSUE_TEMPLATE/` - Bug report (YAML) and feature request templates
+- `ISSUE_TEMPLATE/` - Bug report, feature request and maintenance-task templates (YAML)
 - `pull_request_template.md` - PR template with checklists
 - `CODEOWNERS` - Code ownership rules
 - `dependabot.yml` - Dependency update configuration
@@ -152,7 +152,7 @@ This information has been validated against the template structure and GitHub wo
 ### When Working in This Repository
 1. **New systems or topics**: add them to `src/EsbDemo.Web/config/apps.json` / `topics.json`; a system that stores data also needs a connector and a `DbContext`
 2. **Adding Dependencies**: Use `dotnet add package` commands
-3. **Code Style**: Follow `.editorconfig` rules and the repository CLAUDE.md conventions
+3. **Code Style**: Follow `.editorconfig` rules and the conventions in `CONTRIBUTING.md`
 4. **Testing**: Test projects live in `tests/` and are named `*.Tests.Unit` / `*.Tests.Fuzz`
 5. **Coverage**: 95% line coverage for `src/`, 100% for `tests/`
 6. **Security**: Review DevSkim findings and address security concerns

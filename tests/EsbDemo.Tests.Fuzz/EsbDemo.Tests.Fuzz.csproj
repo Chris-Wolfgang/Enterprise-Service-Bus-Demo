@@ -2,8 +2,8 @@
 
 	<PropertyGroup>
 		<!-- Property-based fuzz harness - net10.0 only. The multi-framework behaviour of
-		     EsbDemo.Core is covered by Tests.Unit on all thirteen slices; running the same
-		     generated cases thirteen times would buy nothing but CI minutes. -->
+		     EsbDemo.Core is covered by Tests.Unit on every target framework; running the same
+		     generated cases on each of them would buy nothing but CI minutes. -->
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<IsPackable>false</IsPackable>
