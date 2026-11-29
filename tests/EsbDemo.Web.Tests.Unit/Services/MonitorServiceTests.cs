@@ -478,7 +478,7 @@ public sealed class MonitorServiceTests
         Assert.Equal(string.Empty, account.SourceApp);
         Assert.Equal
         (
-            "Account record updated — AccountNumber set to CUST0099",
+            "Inserted new account — AccountNumber CUST0099: New Co",
             Received(sut, "account.created", "CRM")!.Summary
         );
         Assert.Equal
@@ -613,7 +613,7 @@ public sealed class MonitorServiceTests
         sut.Publish("account.created", "ERP", "c-1", Fields(("Name", "No Id")));
 
         Assert.Empty(sut.Accounts);
-        Assert.Equal("Account record updated — AccountNumber set to ?", Received(sut, "account.created", "CRM")!.Summary);
+        Assert.Equal("Inserted new account — AccountNumber ?: No Id", Received(sut, "account.created", "CRM")!.Summary);
     }
 
 

@@ -921,8 +921,10 @@ public sealed partial class MonitorService
             fields.TryGetValue("CustomerId", out var id);
             fields.TryGetValue("Name", out var name);
 
+            // The CRM keeps no pending account for its own Create Customer request: its connector
+            // inserts a new account when the ERP's account.created arrives.
             if (string.Equals(appName, "CRM", StringComparison.Ordinal))
-                return $"Account record updated — AccountNumber set to {id ?? "?"}";
+                return $"Inserted new account — AccountNumber {id ?? "?"}: {name ?? "?"}";
 
             if (string.Equals(appName, "Data Warehouse", StringComparison.Ordinal))
                 return $"Inserted new record — Account {id ?? "?"}: {name ?? "?"}";
