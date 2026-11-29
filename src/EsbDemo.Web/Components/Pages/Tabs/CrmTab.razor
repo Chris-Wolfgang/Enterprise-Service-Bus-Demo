@@ -142,10 +142,12 @@
         if (IsOffline) return;
         var acct = _accounts.FirstOrDefault(a => a.AccountId == _editId);
         if (acct is null) return;
+        // A blank name would blank the customer in every system; keep the edit open instead.
+        if (string.IsNullOrWhiteSpace(_editName)) return;
 
         acct.Name          = _editName;
-        acct.EMailAddress1 = _editEmail;
-        acct.Telephone1    = _editPhone;
+        acct.EMailAddress1 = TabFields.BlankToNull(_editEmail);
+        acct.Telephone1    = TabFields.BlankToNull(_editPhone);
         acct.ModifiedOn    = Clock.GetUtcNow().UtcDateTime;
         await UpdateAsync(acct);
 

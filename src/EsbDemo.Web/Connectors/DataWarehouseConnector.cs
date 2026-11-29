@@ -59,7 +59,7 @@ public sealed class DataWarehouseConnector
         else if (string.Equals(topic, "account.updated", StringComparison.Ordinal))
         {
             if (row is null) return;
-            if (fields.TryGetValue("Name",  out var name))  row.Name  = name;
+            if (fields.TryGetSet("Name",  out var name))  row.Name  = name;
             if (fields.TryGetSet("Email", out var email)) row.Email = email;
             if (fields.TryGetSet("Phone", out var phone)) row.Phone = phone;
             row.LastUpdated = _timeProvider.GetUtcNow().UtcDateTime;

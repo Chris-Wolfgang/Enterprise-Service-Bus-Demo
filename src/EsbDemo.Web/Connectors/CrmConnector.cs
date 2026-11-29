@@ -113,7 +113,7 @@ public sealed class CrmConnector
         if (string.Equals(topic, "account.updated", StringComparison.Ordinal))
         {
             // ESB Email → CRM EMailAddress1; ESB Phone → CRM Telephone1
-            if (fields.TryGetValue("Name",  out var name))  acct.Name           = name;
+            if (fields.TryGetSet("Name",  out var name))  acct.Name           = name;
             if (fields.TryGetSet("Email", out var email)) acct.EMailAddress1  = email;
             if (fields.TryGetSet("Phone", out var phone)) acct.Telephone1     = phone;
             acct.ModifiedOn = _timeProvider.GetUtcNow().UtcDateTime;

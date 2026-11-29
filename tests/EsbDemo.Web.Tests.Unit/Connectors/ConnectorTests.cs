@@ -217,6 +217,29 @@ public sealed class ConnectorTests
 
 
     [Fact]
+    public async Task Inbound_account_updated_when_Name_is_empty_keeps_every_systems_name()
+    {
+        using var h = await ConnectorHarness.CreateAsync();
+        var changed = 0;
+        h.Crm.DataChanged += (_, _) => changed++;
+        h.Erp.DataChanged += (_, _) => changed++;
+        h.ECommerce.DataChanged += (_, _) => changed++;
+        h.Portal.DataChanged += (_, _) => changed++;
+        h.Warehouse.DataChanged += (_, _) => changed++;
+
+        h.Monitor.Publish("account.updated", "Tester", "u-1", Fields(("CustomerId", "CUST0001"), ("Name", ""), ("Email", "new@acme.com")));
+        await TestConfig.WaitUntilAsync(() => changed == 5);
+
+        Assert.Equal("Acme Corporation", h.Query<CrmDbContext, string>(db => db.Accounts.Single(a => a.AccountNumber == "CUST0001").Name));
+        Assert.Equal("Acme Corporation", h.Query<ErpDbContext, string>(db => db.CustMast.Single(c => c.CustNum == "CUST0001").Name));
+        Assert.Equal("Acme Corporation", h.Query<ECommerceDbContext, string>(db => db.Customers.Single(c => c.CustNum == "CUST0001").Name));
+        Assert.Equal("Acme Corporation", h.Query<CustomerPortalDbContext, string>(db => db.Customers.Single(c => c.CustNum == "CUST0001").Name));
+        Assert.Equal("Acme Corporation", h.Query<DataWarehouseDbContext, string>(db => db.Customers.Single(c => c.CustNum == "CUST0001").Name));
+    }
+
+
+
+    [Fact]
     public async Task Inbound_account_created_when_Email_and_Phone_are_empty_stores_them_as_not_set()
     {
         using var h = await ConnectorHarness.CreateAsync();
