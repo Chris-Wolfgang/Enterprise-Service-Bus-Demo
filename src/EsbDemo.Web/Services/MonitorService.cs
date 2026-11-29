@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using EsbDemo.Core.Config;
 using EsbDemo.Core.Services;
 using EsbDemo.Web.Models;
@@ -545,13 +546,18 @@ public sealed partial class MonitorService
     {
         if (!string.Equals(topic, "account.updated", StringComparison.Ordinal) ||
             !fields.TryGetValue("CustomerId", out var id) ||
-            !_accountsById.TryGetValue(id, out var existing))
+            !TryGetKnownAccount(id, out var existing))
         {
             return null;
         }
 
         return new Dictionary<string, string>(existing.Fields);
     }
+
+
+    // The bus's own record of an account wins over the seeded one, the same precedence KnownAccounts uses.
+    private bool TryGetKnownAccount(string id, [NotNullWhen(true)] out AccountRecord? record) =>
+        _accountsById.TryGetValue(id, out record) || _existingAccounts.TryGetValue(id, out record);
 
 
     private void UpdateAccountOnUpdated(string topic, Dictionary<string, string> fields)
@@ -572,6 +578,13 @@ public sealed partial class MonitorService
                 CustomerId = id,
                 Status = "Active"
             };
+
+            // Start from the seeded values so later updates still diff the fields this one did not send.
+            if (_existingAccounts.TryGetValue(id, out var seeded))
+            {
+                foreach (var kv in seeded.Fields) record.Fields[kv.Key] = kv.Value;
+            }
+
             _accountsById[id] = record;
         }
 

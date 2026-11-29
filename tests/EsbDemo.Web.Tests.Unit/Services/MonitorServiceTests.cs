@@ -566,6 +566,32 @@ public sealed class MonitorServiceTests
 
 
     [Fact]
+    public async Task Publish_when_the_first_account_updated_is_for_a_seeded_customer_shows_the_old_to_new_diff()
+    {
+        var (sut, _) = await CreateAsync();
+        sut.TrackExistingAccount("CUST0001", Fields(("CustomerId", "CUST0001"), ("Name", "A"), ("Email", "a@acme.com")));
+
+        sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001"), ("Name", "B")));
+        sut.Publish("account.updated", "CRM", "u-2", Fields(("CustomerId", "CUST0001"), ("Email", "b@acme.com")));
+
+        var erp = sut.Entries
+            .Where(e => string.Equals(e.AppName, "ERP", StringComparison.Ordinal) && e.Direction == MonitorDirection.Receive)
+            .Select(e => e.Summary)
+            .ToArray();
+        Assert.Equal
+        (
+            new[]
+            {
+                "Name: \"A\" → \"B\"",
+                "Email: \"a@acme.com\" → \"b@acme.com\""
+            },
+            erp
+        );
+    }
+
+
+
+    [Fact]
     public async Task Publish_when_account_created_has_no_correlation_id_tracks_it_by_customer_id_only()
     {
         var (sut, _) = await CreateAsync();
