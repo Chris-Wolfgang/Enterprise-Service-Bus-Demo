@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795933106366,
+  "lastUpdate": 1796539799277,
   "repoUrl": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo",
   "entries": {
     "Mutation score": [
@@ -184,6 +184,43 @@ window.BENCHMARK_DATA = {
           {
             "name": "Mutation score (tests/EsbDemo.Web.Tests.Unit (defaults))",
             "value": 0,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Chris Wolfgang",
+            "username": "Chris-Wolfgang",
+            "email": "210299580+Chris-Wolfgang@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "c83a780a9370d05c128cafb821030385a3f065c8",
+          "message": "build(deps): bump the net8.0+ xunit.runner.visualstudio refs to 4.0.2 (#299)\n\nHand bump (Dependabot cannot offer it: the Core test project also\ntargets .NET Framework). Older-slot pins untouched.\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-05T16:14:48Z",
+          "url": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/commit/c83a780a9370d05c128cafb821030385a3f065c8"
+        },
+        "date": 1796539796883,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "Mutation score (tests/EsbDemo.Core.Tests.Unit (defaults))",
+            "value": 100,
+            "unit": "%"
+          },
+          {
+            "name": "Mutation score (tests/EsbDemo.Tests.Fuzz (defaults))",
+            "value": 6.39,
+            "unit": "%"
+          },
+          {
+            "name": "Mutation score (tests/EsbDemo.Web.Tests.Unit (defaults))",
+            "value": 64.81,
             "unit": "%"
           }
         ]
