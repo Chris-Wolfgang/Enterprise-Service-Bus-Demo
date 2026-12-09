@@ -11,6 +11,15 @@ updates:
       dotnet-dependencies:
         patterns:
           - "*"
+    ignore:
+      # The netcoreapp3.1 / net5.0 unit-test slots pin xunit.runner.visualstudio to 2.4.5:
+      # 2.5+ ships no discovery adapter for them, so those slots run zero tests and the
+      # Stage 1 zero-tests guard fails. Dependabot rewrites even exact pins and allowedVersions
+      # (it moved 2.4.5 to 2.8.2 here), so block the whole 2.x range above 2.4.5. The other old
+      # slots already sit on 2.8.2 (the last 2.x) and the modern slots on 3.x+, so this only
+      # holds back the old-slot pin (same rule as ICollection-Extensions#461).
+      - dependency-name: "xunit.runner.visualstudio"
+        versions: [">= 2.5.0, < 3.0.0"]
 
   # Keep third-party GitHub Actions pinned in workflows up to date.
   - package-ecosystem: "github-actions"
