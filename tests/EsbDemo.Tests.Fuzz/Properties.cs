@@ -229,8 +229,8 @@ public sealed class Properties
                     sut.Publish(topic, source, "corr", fields);
 
                     var subscribers = config.Apps.Where(a => a.Subscribes.Contains(topic)).Select(a => a.Name).ToArray();
-                    var sends = sut.Entries.Count(e => e.Direction == MonitorDirection.Send);
-                    var receivers = sut.Entries.Where(e => e.Direction == MonitorDirection.Receive).Select(e => e.AppName);
+                    var sends = sut.GetEntries().Count(e => e.Direction == MonitorDirection.Send);
+                    var receivers = sut.GetEntries().Where(e => e.Direction == MonitorDirection.Receive).Select(e => e.AppName);
 
                     return sends == 1
                         && receivers.SequenceEqual(subscribers, StringComparer.Ordinal)
@@ -263,9 +263,9 @@ public sealed class Properties
 
                     sut.Publish("account.create", "CRM", "corr", fields, isUserInitiated: true);
                     time.Advance(MonitorService.AutoResponseDelay);
-                    var resolved = SpinWait.SpinUntil(() => string.Equals(sut.Accounts.Single().Status, "Active", StringComparison.Ordinal), TimeSpan.FromSeconds(5));
+                    var resolved = SpinWait.SpinUntil(() => string.Equals(sut.GetAccounts().Single().Status, "Active", StringComparison.Ordinal), TimeSpan.FromSeconds(5));
 
-                    var account = sut.Accounts.Single();
+                    var account = sut.GetAccounts().Single();
                     return resolved
                         && customerId.IsMatch(account.CustomerId ?? string.Empty)
                         && string.Equals(account.Fields["Name"], name, StringComparison.Ordinal)

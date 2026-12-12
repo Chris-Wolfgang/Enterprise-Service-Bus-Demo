@@ -18,7 +18,7 @@
 <div class="tab-content">
     @if (_activeTab == "monitor")
     {
-        var entries = Monitor.Entries;
+        var entries = Monitor.GetEntries();
         <div class="monitor-container" id="monitor-container">
             @if (entries.Count == 0)
             {
