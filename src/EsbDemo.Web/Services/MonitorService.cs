@@ -12,7 +12,7 @@ namespace EsbDemo.Web.Services;
 /// </summary>
 /// <remarks>
 /// The service is a singleton shared by every circuit and is safe to call from any thread.
-/// <see cref="Entries"/> and <see cref="Accounts"/> return snapshots. Connector handlers run
+/// <see cref="GetEntries"/> and <see cref="GetAccounts"/> return snapshots. Connector handlers run
 /// after the bus lock is released, and a handler, auto-response or timeout task that faults is
 /// logged rather than lost.
 /// </remarks>
@@ -89,34 +89,28 @@ public sealed partial class MonitorService
 
 
     /// <summary>
-    /// Gets a snapshot of the message log, oldest first.
+    /// Returns a snapshot of the message log, oldest first.
     /// </summary>
-    public IReadOnlyList<MonitorEntry> Entries
+    public IReadOnlyList<MonitorEntry> GetEntries()
     {
-        get
-        {
-            lock (_gate)
-                return [.. _entries];
-        }
+        lock (_gate)
+            return [.. _entries];
     }
 
 
     /// <summary>
-    /// Gets a snapshot of the accounts tracked by correlation ID. The records are copies, so later
+    /// Returns a snapshot of the accounts tracked by correlation ID. The records are copies, so later
     /// bus activity does not change them.
     /// </summary>
-    public IReadOnlyList<AccountRecord> Accounts
+    public IReadOnlyList<AccountRecord> GetAccounts()
     {
-        get
-        {
-            lock (_gate)
-                return [.. _accountsByCorrelation.Values.Select(CopyOf)];
-        }
+        lock (_gate)
+            return [.. _accountsByCorrelation.Values.Select(CopyOf)];
     }
 
 
     /// <summary>
-    /// Gets a snapshot of every customer the app panel can target: the accounts tracked through the
+    /// Returns a snapshot of every customer the app panel can target: the accounts tracked through the
     /// bus (including pending <c>account.create</c> requests and customers first seen in an
     /// <c>account.updated</c>) and the customers registered with <see cref="TrackExistingAccount"/>.
     /// </summary>
@@ -125,35 +119,32 @@ public sealed partial class MonitorService
     /// Customers with a number come first, ordered by number; pending requests follow.
     /// The records are copies, so later bus activity does not change them.
     /// </remarks>
-    public IReadOnlyList<AccountRecord> KnownAccounts
+    public IReadOnlyList<AccountRecord> GetKnownAccounts()
     {
-        get
+        lock (_gate)
         {
-            lock (_gate)
+            var byNumber = new Dictionary<string, AccountRecord>(StringComparer.OrdinalIgnoreCase);
+            var pending = new List<AccountRecord>();
+
+            foreach (var record in _accountsByCorrelation.Values)
             {
-                var byNumber = new Dictionary<string, AccountRecord>(StringComparer.OrdinalIgnoreCase);
-                var pending = new List<AccountRecord>();
-
-                foreach (var record in _accountsByCorrelation.Values)
-                {
-                    if (record.CustomerId is null)
-                        pending.Add(CopyOf(record));
-                    else
-                        byNumber.TryAdd(record.CustomerId, CopyOf(record));
-                }
-
-                foreach (var (id, record) in _accountsById)
-                    byNumber.TryAdd(id, CopyOf(record));
-
-                foreach (var (id, record) in _existingAccounts)
-                    byNumber.TryAdd(id, CopyOf(record));
-
-                return
-                [
-                    .. byNumber.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Value),
-                    .. pending
-                ];
+                if (record.CustomerId is null)
+                    pending.Add(CopyOf(record));
+                else
+                    byNumber.TryAdd(record.CustomerId, CopyOf(record));
             }
+
+            foreach (var (id, record) in _accountsById)
+                byNumber.TryAdd(id, CopyOf(record));
+
+            foreach (var (id, record) in _existingAccounts)
+                byNumber.TryAdd(id, CopyOf(record));
+
+            return
+            [
+                .. byNumber.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Value),
+                .. pending
+            ];
         }
     }
 
@@ -290,7 +281,7 @@ public sealed partial class MonitorService
 
     /// <summary>
     /// Registers a customer that already exists in the systems' databases, such as a seeded one, so
-    /// <see cref="KnownAccounts"/> offers it before any message about it has crossed the bus.
+    /// <see cref="GetKnownAccounts"/> offers it before any message about it has crossed the bus.
     /// </summary>
     /// <remarks>
     /// Registering the same customer number again replaces its fields. <see cref="SetBus"/> keeps

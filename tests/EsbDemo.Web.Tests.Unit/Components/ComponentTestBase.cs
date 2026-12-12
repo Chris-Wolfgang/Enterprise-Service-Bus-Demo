@@ -105,7 +105,7 @@ public abstract class ComponentTestBase : BunitContext, IAsyncLifetime
 
     /// <summary>The bus messages <paramref name="app"/> sent.</summary>
     protected MonitorEntry[] SentBy(string app) =>
-        Monitor.Entries
+        Monitor.GetEntries()
             .Where(e => string.Equals(e.AppName, app, StringComparison.Ordinal) && e.Direction == MonitorDirection.Send)
             .ToArray();
 

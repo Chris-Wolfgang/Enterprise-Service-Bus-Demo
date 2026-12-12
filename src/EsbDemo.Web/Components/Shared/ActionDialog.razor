@@ -17,7 +17,7 @@
                         <label class="dialog-label">@field.Name</label>
                         @if (string.Equals(field.Type, "account", StringComparison.Ordinal))
                         {
-                            var accounts = Monitor.KnownAccounts;
+                            var accounts = Monitor.GetKnownAccounts();
                             @if (accounts.Count == 0)
                             {
                                 <p class="dialog-no-customers">No customers yet. Use Create Customer first.</p>
@@ -123,7 +123,7 @@
 
         _fields[fieldName] = customerId;
 
-        var record = Monitor.KnownAccounts.FirstOrDefault(
+        var record = Monitor.GetKnownAccounts().FirstOrDefault(
             a => string.Equals(a.CustomerId, customerId, StringComparison.OrdinalIgnoreCase)
         );
 

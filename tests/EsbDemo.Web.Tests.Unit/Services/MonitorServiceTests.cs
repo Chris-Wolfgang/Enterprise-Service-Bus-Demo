@@ -31,12 +31,12 @@ public sealed class MonitorServiceTests
 
 
     private static MonitorEntry[] Sent(MonitorService sut, string topic) =>
-        sut.Entries.Where(e => string.Equals(e.Topic, topic, StringComparison.Ordinal) && e.Direction == MonitorDirection.Send).ToArray();
+        sut.GetEntries().Where(e => string.Equals(e.Topic, topic, StringComparison.Ordinal) && e.Direction == MonitorDirection.Send).ToArray();
 
 
 
     private static MonitorEntry? Received(MonitorService sut, string topic, string app) =>
-        sut.Entries.SingleOrDefault(e => string.Equals(e.Topic, topic, StringComparison.Ordinal) && string.Equals(e.AppName, app, StringComparison.Ordinal) && e.Direction == MonitorDirection.Receive);
+        sut.GetEntries().SingleOrDefault(e => string.Equals(e.Topic, topic, StringComparison.Ordinal) && string.Equals(e.AppName, app, StringComparison.Ordinal) && e.Direction == MonitorDirection.Receive);
 
 
 
@@ -46,8 +46,8 @@ public sealed class MonitorServiceTests
         var sut = new MonitorService(new ConfigService(new FakeWebHostEnvironment(AppContext.BaseDirectory)));
 
         Assert.Equal("Mock", sut.SelectedBus);
-        Assert.Empty(sut.Entries);
-        Assert.Empty(sut.Accounts);
+        Assert.Empty(sut.GetEntries());
+        Assert.Empty(sut.GetAccounts());
     }
 
 
@@ -108,7 +108,7 @@ public sealed class MonitorServiceTests
 
         sut.Publish("account.deactivated", "CRM", "c-1", Fields(("CustomerId", "CUST0001"), ("Name", "Acme")));
 
-        var send = Assert.Single(sut.Entries, e => e.Direction == MonitorDirection.Send);
+        var send = Assert.Single(sut.GetEntries(), e => e.Direction == MonitorDirection.Send);
         Assert.Equal("CRM", send.AppName);
         Assert.Equal("c-1", send.CorrelationId);
         Assert.Equal("CustomerId: CUST0001, Name: Acme", send.Summary);
@@ -117,7 +117,7 @@ public sealed class MonitorServiceTests
         Assert.Equal
         (
             new[] { "CRM", "ERP", "eCommerce", "Customer Portal", "Data Warehouse" },
-            sut.Entries.Where(e => e.Direction == MonitorDirection.Receive).Select(e => e.AppName)
+            sut.GetEntries().Where(e => e.Direction == MonitorDirection.Receive).Select(e => e.AppName)
         );
     }
 
@@ -242,7 +242,7 @@ public sealed class MonitorServiceTests
 
         Assert.Equal(new[] { "CUST0001", "CUST0002" }, handled);
         Assert.Equal(0, sut.GetQueuedCount("ERP"));
-        var delivered = sut.Entries.Where(e => string.Equals(e.AppName, "ERP", StringComparison.Ordinal) && e.Direction == MonitorDirection.Receive).ToArray();
+        var delivered = sut.GetEntries().Where(e => string.Equals(e.AppName, "ERP", StringComparison.Ordinal) && e.Direction == MonitorDirection.Receive).ToArray();
         Assert.Equal(new[] { "c-1", "c-2" }, delivered.Select(e => e.CorrelationId));
         Assert.All(delivered, e => Assert.Equal(sentAt, e.Timestamp));
         Assert.Equal("CustomerId: CUST0001", delivered[0].Summary);
@@ -292,7 +292,7 @@ public sealed class MonitorServiceTests
 
         sut.Publish("account.create", "CRM", "corr-1", fields, isUserInitiated: true);
 
-        var pending = Assert.Single(sut.Accounts);
+        var pending = Assert.Single(sut.GetAccounts());
         Assert.Equal("Pending", pending.Status);
         Assert.Equal("CRM", pending.SourceApp);
         Assert.Null(pending.CustomerId);
@@ -304,13 +304,13 @@ public sealed class MonitorServiceTests
         Assert.Equal("ERP", reply.AppName);
         Assert.Equal("corr-1", reply.CorrelationId);
         Assert.Contains("Name: Acme Corp 7", reply.Summary, StringComparison.Ordinal);
-        var account = Assert.Single(sut.Accounts);
+        var account = Assert.Single(sut.GetAccounts());
         Assert.Equal("Active", account.Status);
         Assert.Matches(CustomerIdPattern, account.CustomerId);
         Assert.Equal("Acme Corp 7", account.Fields["Name"]);
 
         time.Advance(MonitorService.AccountCreateTimeout);
-        Assert.DoesNotContain(sut.Entries, e => e.Direction == MonitorDirection.Timeout);
+        Assert.DoesNotContain(sut.GetEntries(), e => e.Direction == MonitorDirection.Timeout);
     }
 
 
@@ -325,17 +325,17 @@ public sealed class MonitorServiceTests
         sut.OnChanged += (_, _) => raised++;
 
         time.Advance(MonitorService.AccountCreateTimeout);
-        await TestConfig.WaitUntilAsync(() => sut.Entries.Any(e => e.Direction == MonitorDirection.Timeout));
+        await TestConfig.WaitUntilAsync(() => sut.GetEntries().Any(e => e.Direction == MonitorDirection.Timeout));
 
-        var timeout = sut.Entries.Single(e => e.Direction == MonitorDirection.Timeout);
+        var timeout = sut.GetEntries().Single(e => e.Direction == MonitorDirection.Timeout);
         Assert.Equal("CRM", timeout.AppName);
         Assert.Equal("topic-timeout", timeout.CssClass);
-        Assert.Equal("Pending Create Finish", Assert.Single(sut.Accounts).Status);
+        Assert.Equal("Pending Create Finish", Assert.Single(sut.GetAccounts()).Status);
         Assert.Equal(1, raised);
 
         sut.SetOnline("ERP", online: true);
         time.Advance(MonitorService.AutoResponseDelay);
-        await TestConfig.WaitUntilAsync(() => string.Equals(sut.Accounts.Single().Status, "Active", StringComparison.Ordinal));
+        await TestConfig.WaitUntilAsync(() => string.Equals(sut.GetAccounts().Single().Status, "Active", StringComparison.Ordinal));
     }
 
 
@@ -347,7 +347,7 @@ public sealed class MonitorServiceTests
 
         sut.Publish("account.create", "CRM", null, Fields(("Name", "Acme")));
 
-        Assert.Empty(sut.Accounts);
+        Assert.Empty(sut.GetAccounts());
     }
 
 
@@ -382,7 +382,7 @@ public sealed class MonitorServiceTests
         Assert.Equal
         (
             "Self-originated — no action taken",
-            Assert.Single(sut.Entries, e => string.Equals(e.CorrelationId, "erp-corr", StringComparison.Ordinal) && e.IsQueued).Summary
+            Assert.Single(sut.GetEntries(), e => string.Equals(e.CorrelationId, "erp-corr", StringComparison.Ordinal) && e.IsQueued).Summary
         );
     }
 
@@ -472,7 +472,7 @@ public sealed class MonitorServiceTests
 
         sut.Publish("account.created", "ERP", "CUST0099", Fields(("CustomerId", "CUST0099"), ("Name", "New Co")));
 
-        var account = Assert.Single(sut.Accounts);
+        var account = Assert.Single(sut.GetAccounts());
         Assert.Equal("CUST0099", account.CustomerId);
         Assert.Equal("Active", account.Status);
         Assert.Equal(string.Empty, account.SourceApp);
@@ -548,7 +548,7 @@ public sealed class MonitorServiceTests
         sut.Publish("account.updated", "CRM", "u-3", Fields(("CustomerId", "CUST0001"), ("Email", "newer@acme.com")));
         sut.SetOnline("ERP", online: true);
 
-        var queued = sut.Entries
+        var queued = sut.GetEntries()
             .Where(e => string.Equals(e.AppName, "ERP", StringComparison.Ordinal) && e.IsQueued)
             .Select(e => e.Summary)
             .ToArray();
@@ -574,7 +574,7 @@ public sealed class MonitorServiceTests
         sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001"), ("Name", "B")));
         sut.Publish("account.updated", "CRM", "u-2", Fields(("CustomerId", "CUST0001"), ("Email", "b@acme.com")));
 
-        var erp = sut.Entries
+        var erp = sut.GetEntries()
             .Where(e => string.Equals(e.AppName, "ERP", StringComparison.Ordinal) && e.Direction == MonitorDirection.Receive)
             .Select(e => e.Summary)
             .ToArray();
@@ -599,7 +599,7 @@ public sealed class MonitorServiceTests
         sut.Publish("account.created", "ERP", null, Fields(("CustomerId", "CUST0099"), ("Name", "New Co")));
         sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0099"), ("Name", "Renamed Co")));
 
-        Assert.Empty(sut.Accounts);
+        Assert.Empty(sut.GetAccounts());
         Assert.Equal("Name: \"New Co\" → \"Renamed Co\"", Received(sut, "account.updated", "ERP")!.Summary);
     }
 
@@ -612,7 +612,7 @@ public sealed class MonitorServiceTests
 
         sut.Publish("account.created", "ERP", "c-1", Fields(("Name", "No Id")));
 
-        Assert.Empty(sut.Accounts);
+        Assert.Empty(sut.GetAccounts());
         Assert.Equal("Inserted new account — AccountNumber ?: No Id", Received(sut, "account.created", "CRM")!.Summary);
     }
 
@@ -627,7 +627,7 @@ public sealed class MonitorServiceTests
         sut.Publish("account.updated", "CRM", "u-2", Fields(("CustomerId", "CUST0001"), ("Email", "new@acme.com")));
         sut.Publish("account.updated", "CRM", "u-3", Fields(("CustomerId", "CUST0001"), ("Email", "new@acme.com")));
 
-        var summaries = sut.Entries
+        var summaries = sut.GetEntries()
             .Where(e => string.Equals(e.AppName, "ERP", StringComparison.Ordinal) && e.Direction == MonitorDirection.Receive)
             .Select(e => e.Summary)
             .ToArray();
@@ -653,7 +653,7 @@ public sealed class MonitorServiceTests
         sut.Publish("account.updated", "CRM", "u-1", Fields(("Name", "Nobody")));
         sut.Publish("account.updated", "CRM", "u-2", Fields(("CustomerId", string.Empty)));
 
-        Assert.Empty(sut.Accounts);
+        Assert.Empty(sut.GetAccounts());
     }
 
 
@@ -671,8 +671,8 @@ public sealed class MonitorServiceTests
         time.Advance(MonitorService.AccountCreateTimeout);
 
         Assert.Equal("Kafka", sut.SelectedBus);
-        Assert.Empty(sut.Entries);
-        Assert.Empty(sut.Accounts);
+        Assert.Empty(sut.GetEntries());
+        Assert.Empty(sut.GetAccounts());
         Assert.Equal(0, sut.GetQueuedCount("ERP"));
         Assert.Equal(1, raised);
     }
@@ -690,7 +690,7 @@ public sealed class MonitorServiceTests
         sut.Publish("account.created", "ERP", "CUST0099", Fields(("CustomerId", "CUST0099"), ("Name", "New Co")));
         sut.Publish("account.create", "CRM", "corr-p", Fields(("Name", "Waiting Co")));
 
-        var known = sut.KnownAccounts;
+        var known = sut.GetKnownAccounts();
 
         Assert.Equal
         (
@@ -717,9 +717,9 @@ public sealed class MonitorServiceTests
         sut.TrackExistingAccount("CUST0001", Fields(("Name", "Second")));
         sut.SetBus("Kafka");
 
-        var account = Assert.Single(sut.KnownAccounts);
+        var account = Assert.Single(sut.GetKnownAccounts());
         Assert.Equal(("CUST0001", "Active", "Second"), (account.CustomerId, account.Status, account.Fields["Name"]));
-        Assert.Empty(sut.Accounts);
+        Assert.Empty(sut.GetAccounts());
         Assert.Equal(3, raised);
     }
 
@@ -742,8 +742,8 @@ public sealed class MonitorServiceTests
     {
         var (sut, _) = await CreateAsync();
         sut.Publish("account.created", "ERP", "CUST0099", Fields(("CustomerId", "CUST0099"), ("Name", "New Co")));
-        var entries = sut.Entries;
-        var account = sut.Accounts[0];
+        var entries = sut.GetEntries();
+        var account = sut.GetAccounts()[0];
 
         sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0099"), ("Name", "Renamed Co")));
         account.Status = "Changed by caller";
@@ -751,8 +751,8 @@ public sealed class MonitorServiceTests
         // 1 send + 4 subscribers of account.created (CRM, eCommerce, Customer Portal, Data Warehouse).
         Assert.Equal(5, entries.Count);
         Assert.Equal("New Co", account.Fields["Name"]);
-        Assert.Equal("Active", sut.Accounts[0].Status);
-        Assert.Equal("Renamed Co", sut.Accounts[0].Fields["Name"]);
+        Assert.Equal("Active", sut.GetAccounts()[0].Status);
+        Assert.Equal("Renamed Co", sut.GetAccounts()[0].Fields["Name"]);
     }
 
 
@@ -784,7 +784,7 @@ public sealed class MonitorServiceTests
         var calls = new List<(string Topic, string Name, int EntriesAtCall)>();
         sut.RegisterHandler("ERP", (topic, fields) =>
         {
-            calls.Add((topic, fields["Name"], sut.Entries.Count));
+            calls.Add((topic, fields["Name"], sut.GetEntries().Count));
             return Task.CompletedTask;
         });
 
@@ -873,11 +873,11 @@ public sealed class MonitorServiceTests
         sut.Publish("account.create", "eCommerce", "corr-1", Fields(("Name", "Second")), isUserInitiated: true);
 
         time.Advance(TimeSpan.FromSeconds(10));
-        await TestConfig.WaitUntilAsync(() => sut.Entries.Any(e => e.Direction == MonitorDirection.Timeout));
+        await TestConfig.WaitUntilAsync(() => sut.GetEntries().Any(e => e.Direction == MonitorDirection.Timeout));
 
-        var timeout = Assert.Single(sut.Entries, e => e.Direction == MonitorDirection.Timeout);
+        var timeout = Assert.Single(sut.GetEntries(), e => e.Direction == MonitorDirection.Timeout);
         Assert.Equal("eCommerce", timeout.AppName);
-        Assert.Equal("Second", Assert.Single(sut.Accounts).Fields["Name"]);
+        Assert.Equal("Second", Assert.Single(sut.GetAccounts()).Fields["Name"]);
     }
 
 
@@ -890,7 +890,7 @@ public sealed class MonitorServiceTests
         for (var i = 0; i <= MonitorService.MaxEntries; i++)
             sut.Publish("no.subscribers", "Tester", null, Fields(("N", i.ToString(System.Globalization.CultureInfo.InvariantCulture))));
 
-        var entries = sut.Entries;
+        var entries = sut.GetEntries();
         Assert.Equal(MonitorService.MaxEntries, entries.Count);
         Assert.Equal("N: 1", entries[0].Summary);
         Assert.Equal("N: " + MonitorService.MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture), entries[^1].Summary);
