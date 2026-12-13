@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796539799277,
+  "lastUpdate": 1797144798212,
   "repoUrl": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo",
   "entries": {
     "Mutation score": [
@@ -206,6 +206,43 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/commit/c83a780a9370d05c128cafb821030385a3f065c8"
         },
         "date": 1796539796883,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "Mutation score (tests/EsbDemo.Core.Tests.Unit (defaults))",
+            "value": 100,
+            "unit": "%"
+          },
+          {
+            "name": "Mutation score (tests/EsbDemo.Tests.Fuzz (defaults))",
+            "value": 6.39,
+            "unit": "%"
+          },
+          {
+            "name": "Mutation score (tests/EsbDemo.Web.Tests.Unit (defaults))",
+            "value": 64.81,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Chris Wolfgang",
+            "username": "Chris-Wolfgang",
+            "email": "210299580+Chris-Wolfgang@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "7b5c02f76eae0262db8dff3e81552b31201ba95c",
+          "message": "refactor(bus): expose MonitorService snapshots as methods (S2365) (#309)\n\nEntries, Accounts and KnownAccounts each copied the log or account set\non every read, which InspectCode flags as S2365 (properties should not\nmake collection copies). They are now GetEntries(), GetAccounts() and\nGetKnownAccounts(); callers and tests updated.\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-12T16:44:24Z",
+          "url": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/commit/7b5c02f76eae0262db8dff3e81552b31201ba95c"
+        },
+        "date": 1797144795430,
         "tool": "customBiggerIsBetter",
         "benches": [
           {
