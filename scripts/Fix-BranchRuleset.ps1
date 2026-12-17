@@ -224,7 +224,7 @@ if ($Force) {
 Write-Host ""
 
 # Execute the plan
-function Update-Ruleset {
+function Invoke-RulesetUpdate {
     # PUTs a partial ruleset update. Returns $true on success.
     param([object]$RulesetId, [hashtable]$Payload, [string]$Description)
 
@@ -261,7 +261,7 @@ function Undo-Rename {
 
     $undoErrors = 0
     foreach ($r in $Renamed) {
-        if (-not (Update-Ruleset $r.id @{ name = $r.name } "Revert rename -> '$($r.name)'")) { $undoErrors++ }
+        if (-not (Invoke-RulesetUpdate -RulesetId $r.id -Payload @{ name = $r.name } -Description "Revert rename -> '$($r.name)'")) { $undoErrors++ }
     }
     return $undoErrors
 }
@@ -275,7 +275,7 @@ function Exit-WithoutDisabling {
     Write-Host $Reason -ForegroundColor Red
     if (@($Renamed).Count -gt 0) {
         Write-Host "Reverting the rename so the existing ruleset keeps its name..." -ForegroundColor Yellow
-        $undoErrors = Undo-Rename $Renamed
+        $undoErrors = Undo-Rename -Renamed $Renamed
         if ($undoErrors -gt 0) {
             Write-Host "$undoErrors rename(s) could not be reverted; rename them back by hand at https://github.com/$Repository/settings/rules" -ForegroundColor Red
         }
@@ -293,10 +293,10 @@ $renamed = @()
 foreach ($item in $plan) {
     $rename = $item.actions | Where-Object { $_.type -eq "rename" } | Select-Object -First 1
     if (-not $rename) { continue }
-    if (Update-Ruleset $item.ruleset.id @{ name = $rename.newName } $rename.description) {
+    if (Invoke-RulesetUpdate -RulesetId $item.ruleset.id -Payload @{ name = $rename.newName } -Description $rename.description) {
         $renamed += @{ id = $item.ruleset.id; name = $item.ruleset.name }
     } else {
-        Exit-WithoutDisabling "Renaming '$($item.ruleset.name)' failed." $renamed
+        Exit-WithoutDisabling -Reason "Renaming '$($item.ruleset.name)' failed." -Renamed $renamed
     }
 }
 
@@ -314,7 +314,7 @@ try {
     $setupExit = 1
 }
 if ($setupExit -ne 0) {
-    Exit-WithoutDisabling "Setup-BranchRuleset.ps1 failed (exit code $setupExit)." $renamed
+    Exit-WithoutDisabling -Reason "Setup-BranchRuleset.ps1 failed (exit code $setupExit)." -Renamed $renamed
 }
 
 Write-Host ""
@@ -341,7 +341,7 @@ if ($verifyExit -eq 0) {
     }
 }
 if (-not $newRuleset) {
-    Exit-WithoutDisabling "No new active '$targetRulesetName' ruleset was found after Setup-BranchRuleset.ps1 ran." $renamed
+    Exit-WithoutDisabling -Reason "No new active '$targetRulesetName' ruleset was found after Setup-BranchRuleset.ps1 ran." -Renamed $renamed
 }
 Write-Host "  Found [$($newRuleset.id)] $($newRuleset.name) (enforcement: active)." -ForegroundColor Green
 
@@ -352,7 +352,7 @@ $errors = 0
 foreach ($item in $plan) {
     $disable = $item.actions | Where-Object { $_.type -eq "disable" } | Select-Object -First 1
     if (-not $disable) { continue }
-    if (-not (Update-Ruleset $item.ruleset.id @{ enforcement = "disabled" } $disable.description)) { $errors++ }
+    if (-not (Invoke-RulesetUpdate -RulesetId $item.ruleset.id -Payload @{ enforcement = "disabled" } -Description $disable.description)) { $errors++ }
 }
 
 Write-Host ""
