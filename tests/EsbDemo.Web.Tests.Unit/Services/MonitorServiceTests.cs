@@ -805,7 +805,7 @@ public sealed class MonitorServiceTests
 
         Assert.Equal(new[] { "New Co" }, supplied);
         Assert.DoesNotContain(sut.GetEntries(), e => string.Equals(e.CorrelationId, "corr-old", StringComparison.Ordinal));
-        Assert.Equal("corr-new", Assert.Single(sut.GetKnownAccounts()).CorrelationId);
+        Assert.Equal("corr-new", Assert.Single(sut.GetAccounts()).CorrelationId);
     }
 
 
@@ -836,7 +836,7 @@ public sealed class MonitorServiceTests
 
         Assert.Equal(2, supplierCalls);
         Assert.DoesNotContain(sut.GetEntries(), e => string.Equals(e.CorrelationId, "corr-old", StringComparison.Ordinal));
-        Assert.Equal("corr-new", Assert.Single(sut.GetKnownAccounts()).CorrelationId);
+        Assert.Equal("corr-new", Assert.Single(sut.GetAccounts()).CorrelationId);
     }
 
 
