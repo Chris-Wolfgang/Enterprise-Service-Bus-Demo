@@ -106,8 +106,10 @@
     protected override async Task OnInitializedAsync()
     {
         _online = new AppOnlineWatch(Monitor, "CRM", () => InvokeAsync(StateHasChanged));
-        _accounts = await LoadAsync();
+        // Subscribe before the first await: a tab disposed while it loads then unsubscribes in
+        // Dispose, instead of subscribing afterwards and staying rooted by the singleton connector.
         Connector.DataChanged += OnDataChanged;
+        _accounts = await LoadAsync();
     }
 
     /// <summary>
