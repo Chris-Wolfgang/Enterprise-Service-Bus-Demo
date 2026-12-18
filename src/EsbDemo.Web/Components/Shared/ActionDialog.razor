@@ -24,12 +24,14 @@
                             }
                             else
                             {
-                                <select class="dialog-input dialog-select" @onchange="e => OnAccountSelected(field.Name, e)">
+                                <select class="dialog-input dialog-select"
+                                        value="@(_fields.TryGetValue(field.Name, out var chosen) ? chosen : string.Empty)"
+                                        @onchange="e => OnAccountSelected(field.Name, e)">
                                     <option value="">— select a customer —</option>
                                     @foreach (var account in accounts.Where(a => a.CustomerId != null))
                                     {
                                         account.Fields.TryGetValue("Name", out var aName);
-                                        <option value="@account.CustomerId">@account.CustomerId — @aName</option>
+                                        <option @key="account.CustomerId" value="@account.CustomerId">@account.CustomerId — @aName</option>
                                     }
                                     @if (accounts.Any(a => a.CustomerId == null))
                                     {
