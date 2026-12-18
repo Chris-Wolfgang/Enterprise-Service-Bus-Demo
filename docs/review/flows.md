@@ -17,7 +17,7 @@ A file belongs to the first area whose pattern it matches.
 
 | Id | Name | Meaning |
 |---|---|---|
-| I1 | bus-thread-safety | `MonitorService` is a singleton shared by every circuit: all its collections are touched only under `_gate`; connector handlers, auto-responses and timeouts run after the lock is released; `GetEntries` / `GetKnownAccounts` return snapshots. |
+| I1 | bus-thread-safety | `MonitorService` is a singleton shared by every circuit: all its collections are touched only under `_gate`; connector handlers, auto-responses and timeouts run after the lock is released; `GetEntries` / `GetAccounts` return snapshots. |
 | I2 | delivery | `Publish` delivers to every app whose config subscribes to the topic; the source app logs its own copy but its handler is not called; an offline subscriber queues the message and `SetOnline(true)` flushes the queue in order; each subscriber gets its own copy of the fields. |
 | I3 | no-reply-storms | Only user-initiated messages fire `AutoResponses`, so replies never trigger further replies; each auto-response is delayed by `AutoResponseDelay`. |
 | I4 | account-tracking | An `account.create` waits `AccountCreateTimeout` for the matching `account.created` (by correlation ID) and then resolves or times out exactly once; `SetBus` cancels and disposes pending waits and clears tracking but keeps the seeded `_existingAccounts`. |
@@ -35,7 +35,7 @@ A file belongs to the first area whose pattern it matches.
 | F1 | Startup | `Program.cs` → DI (`TimeProvider`, `ConfigService`, `MonitorService`, the five connectors, `AddDbContextFactory<*DbContext>` in-memory) → `ConfigService.LoadAsync` → `EnsureCreatedAsync` + `SeedData` per system → `TrackExistingAccount` for ERP customers → Razor components | I7 I9 I4 |
 | F2 | Publish from a tab | `CrmTab` / `ErpTab` / `ECommerceTab` / `CustomerPortalTab` (+ `TabFields`) → connector `Publish*` (e.g. `CrmConnector.PublishAccountUpdated`) → `MonitorService.Publish` → `AddEntry` (cap `MaxEntries`) → `DeliverToSubscriber` → `InvokeHandlers` → `NotifyChanged` | I1 I2 I5 I6 I9 |
 | F3 | Inbound message to a system | `MonitorService.RegisterHandler` → connector `HandleInboundAsync` (e.g. `CrmConnector.CreateFromEsbAsync`) → `IDbContextFactory` → entity insert or update | I1 I5 I9 |
-| F4 | Compose from the app panel | `AppPanel` → `ActionDialog` (`PlaceholderResolver`, `FieldConfig`, `GetKnownAccounts` customer picker) → `ActionDialogResult` → `MonitorService.PublishAndApplyAsync` → source handler then `Publish` | I8 I2 I5 |
+| F4 | Compose from the app panel | `AppPanel` → `ActionDialog` (`PlaceholderResolver`, `FieldConfig`, `GetAccounts` customer picker) → `ActionDialogResult` → `MonitorService.PublishAndApplyAsync` → source handler then `Publish` | I8 I2 I5 |
 | F5 | Offline apps and queueing | `SetOnline(false)` → `Publish` queues `QueuedMessage` → `GetQueuedCount` → `SetOnline(true)` → `FlushQueuedMessage` → handlers | I1 I2 I6 |
 | F6 | Auto-responses and account create | `TriggerAutoResponse` (`AutoResponse` config) → `PublishAutoResponseAsync` after `AutoResponseDelay`; `TrackAccountCreate` → `WatchAccountCreateTimeoutAsync` → `ResolveAccountCreated` / timeout → `AccountRecord`; `UpdateAccountOnUpdated` | I3 I4 I5 I1 |
 | F7 | Monitor UI and bus switch | `Home.razor` / `Home.razor.cs` → `GetEntries` → `MonitorEntry` rendering, `wwwroot/js/monitor.js` scroll → `SetBus` reset; `ReconnectModal`, `Error`, `NotFound` | I6 I4 I1 |
