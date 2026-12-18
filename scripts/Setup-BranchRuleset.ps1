@@ -16,7 +16,8 @@
     
     The ruleset includes:
     - Pull request reviews with configurable approval requirements
-    - Required status checks (tests, security scans)
+    - Required status checks (tests, security scans, protected-files guard, changelog
+      fragment, InspectCode and license audit)
     - Force push and deletion protection
 
 .PARAMETER Repository
@@ -178,6 +179,30 @@ if ($repoTypeChoice -eq "2") {
     Write-Host "✅ Configured for single-developer repository (no approvals required)" -ForegroundColor Green
 }
 
+# Required status checks - the job names GitHub reports, which must match the workflows exactly.
+# IMPORTANT: every workflow providing one of these checks (pr.yaml, protected-files.yaml,
+# license-audit.yaml, codeql.yaml) must NOT have a paths/paths-ignore filter. If a path-filtered
+# workflow does not run for a PR, GitHub treats the required check as missing and blocks the
+# merge forever. A job that runs and is skipped by its `if:` (Dependabot PRs, private-repo ARM64
+# legs) still reports and satisfies the check. Stryker and Reproducible Build stay optional:
+# Stryker is path-filtered, and the reproducible-build comparison is informational by decision.
+# One list for the ruleset and the summary printed below, so the two cannot drift apart.
+$requiredChecks = @(
+    "Detect .NET Projects",
+    "Stage 1: Linux Tests (.NET 5.0-10.0) + Coverage Gate",
+    "Stage 2: Windows Tests (.NET 5.0-10.0, Framework 4.6.2-4.8.1)",
+    "Stage 3: macOS Tests (.NET 6.0-10.0)",
+    "Stage 4: Linux ARM64 Tests",
+    "Stage 5: Windows ARM64 Tests",
+    "Security Scan (DevSkim)",
+    "Security Scan (CodeQL) (csharp)",
+    "Secrets Scan (gitleaks)",
+    "Protected Files Guard",
+    "Changelog Fragment Check",
+    "ReSharper InspectCode",
+    "License audit"
+)
+
 # Create ruleset configuration
 Write-Host "`n📝 Creating ruleset configuration..." -ForegroundColor Cyan
 
@@ -211,20 +236,7 @@ $rulesetConfig = @{
             type = "required_status_checks"
             parameters = @{
                 strict_required_status_checks_policy = $true
-                # IMPORTANT: Workflows providing these required checks (specifically .github/workflows/pr.yaml)
-                # must NOT have path filters (paths/paths-ignore). If a workflow is path-filtered
-                # and doesn't run for a PR, GitHub will treat the required check as missing and
-                # block the merge. All required status checks must run on every PR.
-                required_status_checks = @(
-                    @{ context = "Detect .NET Projects" },
-                    @{ context = "Stage 1: Linux Tests (.NET 5.0-10.0) + Coverage Gate" },
-                    @{ context = "Stage 2: Windows Tests (.NET 5.0-10.0, Framework 4.6.2-4.8.1)" },
-                    @{ context = "Stage 3: macOS Tests (.NET 6.0-10.0)" },
-                    @{ context = "Security Scan (DevSkim)" },
-                    @{ context = "Security Scan (CodeQL) (csharp)" },
-                    @{ context = "Secrets Scan (gitleaks)" },
-                    @{ context = "Changelog Fragment Check" }
-                )
+                required_status_checks = @($requiredChecks | ForEach-Object { @{ context = $_ } })
             }
         },
         @{
@@ -305,13 +317,9 @@ try {
             Write-Host "   ✅ No approvals required (single-developer mode)" -ForegroundColor Gray
         }
         Write-Host "   ✅ Required status checks (must pass before merging):" -ForegroundColor Gray
-        Write-Host "      - Detect .NET Projects" -ForegroundColor DarkGray
-        Write-Host "      - Stage 1: Linux Tests (.NET 5.0-10.0) + Coverage Gate" -ForegroundColor DarkGray
-        Write-Host "      - Stage 2: Windows Tests (.NET 5.0-10.0, Framework 4.6.2-4.8.1)" -ForegroundColor DarkGray
-        Write-Host "      - Stage 3: macOS Tests (.NET 6.0-10.0)" -ForegroundColor DarkGray
-        Write-Host "      - Security Scan (DevSkim)" -ForegroundColor DarkGray
-        Write-Host "      - Security Scan (CodeQL) (csharp)" -ForegroundColor DarkGray
-        Write-Host "      - Secrets Scan (gitleaks)" -ForegroundColor DarkGray
+        foreach ($check in $requiredChecks) {
+            Write-Host "      - $check" -ForegroundColor DarkGray
+        }
         Write-Host "   ✅ Branches must be up to date before merging" -ForegroundColor Gray
         Write-Host "   ✅ Conversation resolution required before merging" -ForegroundColor Gray
         Write-Host "   ✅ Stale reviews dismissed when new commits are pushed" -ForegroundColor Gray
