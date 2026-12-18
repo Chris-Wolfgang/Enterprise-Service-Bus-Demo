@@ -95,6 +95,10 @@
     private string _editName = "";
     private string _editEmail = "";
     private string _editPhone = "";
+    // What the edit boxes started with, so a save writes only the fields this session changed.
+    private string _originalName = "";
+    private string _originalEmail = "";
+    private string _originalPhone = "";
     private AppOnlineWatch? _online;
 
     private bool IsOffline => _online?.IsOffline == true;
@@ -134,26 +138,33 @@
         var acct = _accounts.FirstOrDefault(a => a.AccountId == id);
         if (acct is null) return;
         _editId = id;
-        _editName  = acct.Name;
-        _editEmail = acct.EMailAddress1 ?? "";
-        _editPhone = acct.Telephone1 ?? "";
+        _editName  = _originalName  = acct.Name;
+        _editEmail = _originalEmail = acct.EMailAddress1 ?? "";
+        _editPhone = _originalPhone = acct.Telephone1 ?? "";
     }
 
     private async Task SaveEdit()
     {
         if (IsOffline) return;
-        var acct = _accounts.FirstOrDefault(a => a.AccountId == _editId);
-        if (acct is null) return;
+        if (_accounts.All(a => a.AccountId != _editId)) return;
         // A blank name would blank the customer in every system; keep the edit open instead.
         if (string.IsNullOrWhiteSpace(_editName)) return;
 
-        acct.Name          = _editName;
-        acct.EMailAddress1 = TabFields.BlankToNull(_editEmail);
-        acct.Telephone1    = TabFields.BlankToNull(_editPhone);
-        acct.ModifiedOn    = Clock.GetUtcNow().UtcDateTime;
-        await UpdateAsync(acct);
-
-        Connector.PublishAccountUpdated(acct);
+        var saved = await SaveRowAsync
+        (
+            _editId,
+            row =>
+            {
+                if (TabFields.IsEdited(_editName, _originalName)) row.Name = _editName;
+                if (TabFields.IsEdited(_editEmail, _originalEmail)) row.EMailAddress1 = TabFields.BlankToNull(_editEmail);
+                if (TabFields.IsEdited(_editPhone, _originalPhone)) row.Telephone1 = TabFields.BlankToNull(_editPhone);
+                row.ModifiedOn = Clock.GetUtcNow().UtcDateTime;
+            }
+        );
+        if (saved is not null)
+        {
+            Connector.PublishAccountUpdated(saved);
+        }
 
         _editId = Guid.Empty;
     }
@@ -165,11 +176,19 @@
             ? AccountStatusCode.Inactive
             : AccountStatusCode.Active;
 
-        acct.StatusCode = newStatus;
-        acct.ModifiedOn = Clock.GetUtcNow().UtcDateTime;
-        await UpdateAsync(acct);
-
-        Connector.PublishStatusChanged(acct);
+        var saved = await SaveRowAsync
+        (
+            acct.AccountId,
+            row =>
+            {
+                row.StatusCode = newStatus;
+                row.ModifiedOn = Clock.GetUtcNow().UtcDateTime;
+            }
+        );
+        if (saved is not null)
+        {
+            Connector.PublishStatusChanged(saved);
+        }
     }
 
     private void CancelEdit() => _editId = Guid.Empty;
@@ -180,10 +199,25 @@
         return await db.Accounts.AsNoTracking().OrderBy(a => a.AccountNumber).ToListAsync();
     }
 
-    private async Task UpdateAsync(CrmAccount acct)
+    /// <summary>
+    /// Applies <paramref name="apply"/> to the account as it is in the database now, not to this tab's
+    /// copy, which another session may have changed since it was loaded, then saves and reloads the list.
+    /// </summary>
+    /// <returns>The saved account, or <see langword="null"/> when it no longer exists.</returns>
+    private async Task<CrmAccount?> SaveRowAsync(Guid accountId, Action<CrmAccount> apply)
     {
-        await using var db = await DbFactory.CreateDbContextAsync();
-        db.Accounts.Update(acct);
-        await db.SaveChangesAsync();
+        CrmAccount? row;
+        await using (var db = await DbFactory.CreateDbContextAsync())
+        {
+            row = await db.Accounts.FindAsync(accountId);
+            if (row is not null)
+            {
+                apply(row);
+                await db.SaveChangesAsync();
+            }
+        }
+
+        _accounts = await LoadAsync();
+        return row;
     }
 }
