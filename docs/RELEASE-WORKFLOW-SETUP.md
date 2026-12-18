@@ -12,12 +12,15 @@ The workflow triggers when you **publish a GitHub Release**. It:
   95% line coverage for each `src/` assembly and 100% for each `tests/` assembly (the same
   `CODECOV_MINIMUM` / `CODECOV_TEST_MINIMUM` gates as `pr.yaml`)
 - Publishes each app in `.github/release-apps.json` (today `EsbDemo.Web`, self-contained, for `win-x64`,
-  `linux-x64` and `osx-arm64`), zips each one and attaches the zips to the release
+  `linux-x64` and `osx-arm64`), zips each one and attaches the zips to the release. Every zip carries the
+  repository `LICENSE` and a `THIRD-PARTY-NOTICES.md` for the app's NuGet dependencies
+  (`scripts/third-party-notices.ps1`)
+- Attaches a CycloneDX SBOM per zip (`<app>-<tag>-<rid>.bom.json`)
 - Attaches `SHA256SUMS.txt` (every file inside each zip, plus each zip) and `BUILD-MANIFEST.txt` (SDK,
   runner image, build path, publish flags), so a rebuild can be checked against what shipped
   ([REPRODUCIBLE-BUILD.md](REPRODUCIBLE-BUILD.md))
-- Records a SLSA build-provenance attestation for the zips, `SHA256SUMS.txt` and `BUILD-MANIFEST.txt`,
-  and attaches the provenance bundle too
+- Records a SLSA build-provenance attestation for the zips, the SBOMs, `SHA256SUMS.txt` and
+  `BUILD-MANIFEST.txt`, and attaches the provenance bundle too
 - Builds and deploys the DocFX documentation site for the release tag
 
 ## Required Configuration
@@ -65,18 +68,20 @@ Ensure the ruleset:
 3. **verify-docs-build** (Windows): checks that the DocFX site builds
 4. **plan-apps** (Ubuntu): expands `.github/release-apps.json` into one publish job per app and runtime
 5. **publish-app** (Ubuntu, one job per app and runtime): `dotnet publish <project> --runtime <rid>
-   --self-contained <bool> -p:PublishSingleFile=<bool>`, hashes every published file and zips the output
-   as `<app>-<tag>-<rid>.zip`
+   --self-contained <bool> -p:PublishSingleFile=<bool>`, adds `LICENSE` and `THIRD-PARTY-NOTICES.md` to the
+   output, hashes every file and zips the output as `<app>-<tag>-<rid>.zip`, then writes the CycloneDX SBOM
+   `<app>-<tag>-<rid>.bom.json`
 6. **attach-app** (Ubuntu): writes `SHA256SUMS.txt` and `BUILD-MANIFEST.txt`, attests build provenance
-   for the zips and both files, and uploads them plus the `.intoto.jsonl` provenance bundle to the release
+   for the zips, the SBOMs and both files, and uploads them plus the `.intoto.jsonl` provenance bundle to
+   the release
 7. **trigger-docs**: builds and deploys the documentation for the release tag to `gh-pages`
 
 ### Monitoring the Workflow
 
 - **Actions tab:** shows the workflow progress
 - **Artifacts:** the coverage report and the per-runtime app zips
-- **Releases:** the zips, `SHA256SUMS.txt`, `BUILD-MANIFEST.txt` and the provenance bundle appear on the
-  release when `attach-app` finishes
+- **Releases:** the zips, their SBOMs, `SHA256SUMS.txt`, `BUILD-MANIFEST.txt` and the provenance bundle
+  appear on the release when `attach-app` finishes
 
 ## Troubleshooting
 
@@ -114,8 +119,9 @@ Ensure the ruleset:
 5. Click **"Publish release"**
 
 **After the workflow completes:**
-- [ ] The three app zips, `SHA256SUMS.txt`, `BUILD-MANIFEST.txt` and the provenance bundle are attached
-  to the release
+- [ ] The three app zips, their three `.bom.json` SBOMs, `SHA256SUMS.txt`, `BUILD-MANIFEST.txt` and the
+  provenance bundle are attached to the release
+- [ ] Each zip contains `LICENSE` and `THIRD-PARTY-NOTICES.md` at its root
 - [ ] `gh attestation verify <zip> --repo Chris-Wolfgang/Enterprise-Service-Bus-Demo` succeeds
 - [ ] `sha256sum -c --ignore-missing SHA256SUMS.txt` passes next to the downloaded zips
 - [ ] The documentation site shows the new version
