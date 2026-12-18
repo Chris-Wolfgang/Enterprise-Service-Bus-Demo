@@ -161,11 +161,8 @@ public sealed class ConfigService
             if (app.Publishes is null || app.Subscribes is null || app.AutoResponses is null)
                 throw new InvalidOperationException($"config/apps.json: app \"{app.Name}\" has a null \"publishes\", \"subscribes\" or \"autoResponses\"; leave it out or use [].");
 
-            foreach (var response in app.AutoResponses)
-            {
-                if (response is null || string.IsNullOrWhiteSpace(response.On) || string.IsNullOrWhiteSpace(response.Publish))
-                    throw new InvalidOperationException($"config/apps.json: app \"{app.Name}\" has an auto-response without both \"on\" and \"publish\".");
-            }
+            if (app.AutoResponses.Any(response => response is null || string.IsNullOrWhiteSpace(response.On) || string.IsNullOrWhiteSpace(response.Publish)))
+                throw new InvalidOperationException($"config/apps.json: app \"{app.Name}\" has an auto-response without both \"on\" and \"publish\".");
         }
 
         // Topics are looked up case-sensitively (see GetTopic).
