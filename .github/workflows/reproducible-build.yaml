@@ -13,6 +13,9 @@ name: Reproducible Build
 # absolute path of each .razor file into the generated code it embeds in EsbDemo.Web.pdb, so a
 # build from another directory gives a different .pdb (and so a different .dll, which carries the
 # .pdb's id). The release records its build path in BUILD-MANIFEST.txt for that reason.
+# Each publish also gets the two files release.yaml adds to every archive before hashing it (#330):
+# the repository LICENSE and THIRD-PARTY-NOTICES.md from scripts/third-party-notices.ps1, so the
+# compared tree is the tree that ships.
 # One published file is compared after normalizing: the SDK writes each static asset's build
 # time into the Last-Modified headers of <app>.staticwebassets.endpoints.json, so those values are
 # blanked before that file is hashed. Everything else is compared as is.
@@ -64,6 +67,11 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+
+      # nuget-license, which scripts/third-party-notices.ps1 runs, is pinned in
+      # .config/dotnet-tools.json.
+      - name: Restore CI tools
+        run: dotnet tool restore
 
       - name: Build, publish and hash
         env:
@@ -128,6 +136,19 @@ jobs:
                 --self-contained "$self_contained" \
                 -p:PublishSingleFile="$single_file" \
                 --output "$dir"
+              # The same two files, added the same way, as release.yaml's publish-app step.
+              for f in LICENSE THIRD-PARTY-NOTICES.md; do
+                if [ -e "$dir/$f" ]; then
+                  echo "::error::dotnet publish already wrote $dir/$f - release.yaml refuses to overwrite it, so this comparison does too."
+                  exit 1
+                fi
+              done
+              cp LICENSE "$dir/LICENSE"
+              pwsh ./scripts/third-party-notices.ps1 -Project "$project" -OutputPath "$dir/THIRD-PARTY-NOTICES.md" -Strict
+              if [ ! -s "$dir/THIRD-PARTY-NOTICES.md" ]; then
+                echo "::error::scripts/third-party-notices.ps1 wrote no $dir/THIRD-PARTY-NOTICES.md."
+                exit 1
+              fi
               hash_dir "$dir" "$app-$rid" >> "$out/publish-$pass.sha256"
             done
           done
