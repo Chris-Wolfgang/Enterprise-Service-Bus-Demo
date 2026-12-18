@@ -935,9 +935,11 @@ jobs:
   # Writes SHA256SUMS.txt and BUILD-MANIFEST.txt from the publish jobs' own hashes, then
   # attaches the zips, both files and the provenance bundle (all of them attested) to the
   # GitHub Release.
+  # It also waits for pack-and-validate and verify-docs-build: a release whose package
+  # validation or documentation build failed gets no app archives attached (#331).
   attach-app:
     name: Attach App to Release
-    needs: publish-app
+    needs: [publish-app, pack-and-validate, verify-docs-build]
     runs-on: ubuntu-latest
     permissions:
       id-token: write       # OIDC token for signing the provenance attestation
