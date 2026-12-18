@@ -64,6 +64,10 @@ public sealed partial class MonitorService
     private readonly Dictionary<string, AccountRecord> _existingAccounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CancellationTokenSource> _pendingCreateCts = new(StringComparer.Ordinal);
 
+    // Bumped by SetBus. An auto-response scheduled before the switch carries the old value and is
+    // dropped, so a reply to a request from the old log never reaches the reset one.
+    private int _busGeneration;
+
     /// <summary>
     /// Gets the name of the bus implementation in use. Defaults to <c>Mock</c>.
     /// </summary>
@@ -333,8 +337,8 @@ public sealed partial class MonitorService
 
 
     /// <summary>
-    /// Switches the bus implementation and resets the log, account tracking, pending timeouts and
-    /// queued messages.
+    /// Switches the bus implementation and resets the log, account tracking, pending timeouts,
+    /// scheduled auto-responses and queued messages.
     /// </summary>
     /// <param name="bus">The name of the bus to use.</param>
     public void SetBus(string bus)
@@ -342,6 +346,7 @@ public sealed partial class MonitorService
         lock (_gate)
         {
             SelectedBus = bus;
+            _busGeneration++;
             _entries.Clear();
 
             foreach (var cts in _pendingCreateCts.Values)
@@ -389,10 +394,28 @@ public sealed partial class MonitorService
     {
         if (fields is null) throw new ArgumentNullException(nameof(fields));
 
+        PublishCore(topic, sourceApp, correlationId, fields, isUserInitiated, busGeneration: null);
+    }
+
+
+    // Publishes unless busGeneration is set and SetBus has run since it was read: the check and the
+    // publish share one hold of the lock, so a reset cannot slip in between.
+    private void PublishCore(
+        string topic,
+        string sourceApp,
+        string? correlationId,
+        Dictionary<string, string> fields,
+        bool isUserInitiated,
+        int? busGeneration
+    )
+    {
         var handlerCalls = new List<HandlerCall>();
 
         lock (_gate)
         {
+            if (busGeneration is { } generation && generation != _busGeneration)
+                return;
+
             var now = _timeProvider.GetUtcNow();
 
             TrackAccountCreate(topic, sourceApp, correlationId, fields);
@@ -747,9 +770,10 @@ public sealed partial class MonitorService
         if (autoResponse is not null &&
             !string.Equals(autoResponse.Publish, topic, StringComparison.Ordinal))
         {
+            var busGeneration = _busGeneration;
             Observe
             (
-                () => PublishAutoResponseAsync(autoResponse.Publish, app.Name, correlationId, fields),
+                () => PublishAutoResponseAsync(autoResponse.Publish, app.Name, correlationId, fields, busGeneration),
                 $"{app.Name} auto-response {autoResponse.Publish}"
             );
         }
@@ -801,10 +825,18 @@ public sealed partial class MonitorService
         string responseTopic,
         string respondingApp,
         string? correlationId,
-        Dictionary<string, string> originalFields
+        Dictionary<string, string> originalFields,
+        int busGeneration
     )
     {
         await Task.Delay(AutoResponseDelay, _timeProvider, CancellationToken.None).ConfigureAwait(false);
+
+        // The bus was switched while the reply was waiting: the request it answers is gone.
+        lock (_gate)
+        {
+            if (busGeneration != _busGeneration)
+                return;
+        }
 
         // The reply describes the same customer or order as the request, so the request's values
         // win. Generated defaults only fill fields the request left missing or empty.
@@ -839,7 +871,7 @@ public sealed partial class MonitorService
         // A reply carries the request's correlation ID. An app never answers its own request (a
         // self-originated copy fires no auto-response), so the reply always links back to another
         // app's request.
-        Publish(responseTopic, respondingApp, correlationId, merged, isUserInitiated: false);
+        PublishCore(responseTopic, respondingApp, correlationId, merged, isUserInitiated: false, busGeneration);
     }
 
 
