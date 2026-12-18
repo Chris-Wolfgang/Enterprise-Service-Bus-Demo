@@ -665,9 +665,9 @@ public sealed class MonitorServiceTests
         sut.RegisterReplyFieldSupplier
         (
             "ERP",
-            (topic, f) =>
+            (replyTopic, replyFields) =>
             {
-                asked.Add((topic, f));
+                asked.Add((replyTopic, replyFields));
                 return Task.FromResult<IReadOnlyDictionary<string, string>>(Fields(("CustomerId", "CUST0006")));
             }
         );
