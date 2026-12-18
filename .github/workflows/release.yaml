@@ -1061,6 +1061,10 @@ jobs:
     uses: ./.github/workflows/docfx.yaml  # zizmor: ignore[self-repository]
     with:
       version: ${{ github.event.release.tag_name }}
+      # docfx.yaml deploys the site root and versions/latest/ only for the
+      # highest stable vX.Y.Z tag; a release marked as a prerelease never does,
+      # whatever its tag name.
+      deploy_as_latest: ${{ !github.event.release.prerelease }}
 
   # Attach NuGet packages and coverage report to the GitHub Release page
   update-release-artifacts:

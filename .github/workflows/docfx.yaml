@@ -17,7 +17,7 @@ on:
         type: boolean
         default: true
       deploy_as_latest:
-        description: 'Also deploy to the site root (/) and versions/latest/ as the current latest version'
+        description: 'Allow deploying to the site root (/) and versions/latest/. Only the highest stable vX.Y.Z tag is ever deployed there; set false to deploy versions/<version>/ only.'
         required: false
         type: boolean
         default: true
@@ -39,7 +39,7 @@ on:
         type: boolean
         default: true
       deploy_as_latest:
-        description: 'Also deploy to the site root (/) and versions/latest/ (uncheck when rebuilding older versions)'
+        description: 'Allow deploying to the site root (/) and versions/latest/ (only the highest stable vX.Y.Z tag is deployed there; uncheck to deploy versions/<version>/ only)'
         type: boolean
         default: true
       overlay_canonical_docs_assets:
@@ -370,6 +370,43 @@ jobs:
             Set-Content -Path 'docfx_project/_site/versions.json' -Encoding utf8NoBOM
           Write-Host "Generated versions.json with $($versions.Count) version(s): $($versions | ForEach-Object { $_.version })"
 
+      - name: Decide whether this version is the site's latest
+        # Only the highest stable semver tag (vMAJOR.MINOR.PATCH, no prerelease
+        # suffix) deploys to the site root and versions/latest/. A prerelease, a
+        # patch on an older line, a branch build or a non-semver name deploys to
+        # versions/<version>/ only. Worked out from the repository's tags (the
+        # checkout has fetch-depth: 0), not from the caller: the deploy_as_latest
+        # input can only turn it off. The version is the same raw value the
+        # "Compute destination directory" step starts from; a stable tag passes
+        # that step's sanitization unchanged.
+        id: latest
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          ALLOW_LATEST: ${{ inputs.deploy_as_latest != false }}
+        shell: pwsh
+        run: |
+          $version = if ($env:INPUT_VERSION -ne '') { $env:INPUT_VERSION } else { $env:REF_NAME }
+          $tags = @(git tag -l 'v*')
+          if ($LASTEXITCODE -ne 0) { throw "git tag -l failed with exit code $LASTEXITCODE" }
+          $stableRe = '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
+          $highest = $tags |
+            Where-Object { $_ -cmatch $stableRe } |
+            Sort-Object -Property { [version]$_.Substring(1) } -Descending |
+            Select-Object -First 1
+          if ($env:ALLOW_LATEST -ne 'true') {
+            $deploy = $false; $reason = 'the deploy_as_latest input is false'
+          } elseif (-not $highest) {
+            $deploy = $false; $reason = 'no stable vX.Y.Z tag exists'
+          } elseif ($version -ceq $highest) {
+            $deploy = $true; $reason = "it is the highest stable tag"
+          } else {
+            $deploy = $false; $reason = "the highest stable tag is $highest"
+          }
+          $verb = if ($deploy) { 'deploys' } else { 'does not deploy' }
+          Write-Host "'$version' $verb to the site root and versions/latest/: $reason."
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "deploy-as-latest=$($deploy.ToString().ToLowerInvariant())"
+
       - name: Verify previous versions preserved in versions.json
         # Initiative D6 — guard against accidentally wiping the version selector.
         # Fetches the currently-deployed versions.json from the published
@@ -380,11 +417,11 @@ jobs:
         # Only runs when an actual root-touching deploy is happening:
         # - inputs.deploy_to_pages != false (otherwise it's a dry-run and
         #   nothing deploys at all)
-        # - inputs.deploy_as_latest != false (otherwise the deploy writes
-        #   only versions/<dir>/ and never touches the root versions.json,
+        # - steps.latest decided this version is the site's latest (otherwise
+        #   the deploy writes only versions/<dir>/ and never touches the root versions.json,
         #   so there's nothing for the preservation guard to protect — a
         #   transient Pages-fetch failure would block a legitimate rebuild)
-        if: inputs.deploy_to_pages != false && inputs.deploy_as_latest != false
+        if: inputs.deploy_to_pages != false && steps.latest.outputs.deploy-as-latest == 'true'
         env:
           # github.event.repository is missing under workflow_call, so derive the
           # repo name from github.repository ("owner/repo") instead — works under
@@ -500,8 +537,8 @@ jobs:
         #
         # Layout written to gh-pages in one commit:
         #   versions/<version>/   – versioned docs (real DocFX index.html)
-        #   versions/latest/      – latest alias   (real DocFX index.html) [deploy_as_latest only]
-        #   /                     – version-picker index.html + shared assets [deploy_as_latest only]
+        #   versions/latest/      – latest alias   (real DocFX index.html) [highest stable tag only]
+        #   /                     – version-picker index.html + shared assets [highest stable tag only]
         #
         # Stale root files from the previous build are removed before copying new content,
         # so outdated DocFX assets do not linger.  The versions/ folder is always preserved
@@ -511,7 +548,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           VERSION_DIR: ${{ steps.dest.outputs.dir }}
-          DEPLOY_AS_LATEST: ${{ inputs.deploy_as_latest != false }}
+          DEPLOY_AS_LATEST: ${{ steps.latest.outputs.deploy-as-latest }}
         shell: pwsh
         run: |
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
@@ -575,7 +612,7 @@ jobs:
             # chart + accumulated data.js — wiping it loses chart history on every release.)
             # Gated on DEPLOY_AS_LATEST=true because the root is only repopulated
             # (version-picker index.html, root versions.json, shared assets) in that
-            # branch below — a rebuild of an older version (deploy_as_latest=false)
+            # branch below — a deploy of any other version (DEPLOY_AS_LATEST=false)
             # would otherwise strip the root and leave only /versions/<x>/ paths.
             if ($env:DEPLOY_AS_LATEST -eq 'true') {
               Get-ChildItem -Path $WORK_DIR -Force | Where-Object {
