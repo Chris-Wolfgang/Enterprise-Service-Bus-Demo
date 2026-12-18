@@ -236,8 +236,8 @@ jobs:
   #
   # Two jobs on purpose (Scorecard Dangerous-Workflow / CodeQL untrusted-checkout):
   # this one checks out and BUILDS the PR's code, so it holds no write scope at
-  # all — the SARIF leaves as an artifact. The upload job below never checks out
-  # PR code and is the only place `security-events: write` exists, so a PR's
+  # all — the SARIF leaves as an artifact. The upload job below never builds or
+  # runs PR code and is the only place `security-events: write` exists, so a PR's
   # MSBuild targets / tests / analyzers can neither forge nor dismiss Code
   # Scanning alerts. That is also why fork PRs may run this job like the test
   # stages do. .editorconfig / .DotSettings are protected files: a PR that tunes
@@ -431,10 +431,16 @@ jobs:
       actions: read            # upload-sarif reads the workflow run to associate the analysis
 
     steps:
-      - name: Checkout base branch
+      # Check out the commit InspectCode analysed: github.sha is the PR's merge commit
+      # (refs/pull/N/merge, what the inspectcode job's default checkout builds) or the
+      # pushed commit. upload-sarif records the analysis at `git rev-parse HEAD` of this
+      # checkout (its `sha` input is only a fallback when git fails) and reads these
+      # files to fingerprint the results, so a base-branch checkout here filed the PR's
+      # results under the base commit. Nothing from the checkout is built or run.
+      - name: Checkout the analysed commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Download the SARIF
