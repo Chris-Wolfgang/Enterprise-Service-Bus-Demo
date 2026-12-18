@@ -1,5 +1,10 @@
 # Enterprise Service Bus Demo
 
+> [!WARNING]
+> ## 🚧 This demo is still in development
+>
+> Features, configuration and behaviour may change without notice between commits and releases.
+
 An interactive demo of how an ESB can help your organization connect various systems in realtime.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
