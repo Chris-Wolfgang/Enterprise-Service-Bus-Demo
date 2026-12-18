@@ -161,7 +161,9 @@ public sealed class ConfigService
             if (app.Publishes is null || app.Subscribes is null || app.AutoResponses is null)
                 throw new InvalidOperationException($"config/apps.json: app \"{app.Name}\" has a null \"publishes\", \"subscribes\" or \"autoResponses\"; leave it out or use [].");
 
-            if (app.AutoResponses.Any(response => response is null || string.IsNullOrWhiteSpace(response.On) || string.IsNullOrWhiteSpace(response.Publish)))
+            // System.Text.Json fills the list with null for a JSON null entry, whatever the element
+            // type's annotation says, so the entries are read as nullable.
+            if (app.AutoResponses.Cast<AutoResponse?>().Any(response => response is null || string.IsNullOrWhiteSpace(response.On) || string.IsNullOrWhiteSpace(response.Publish)))
                 throw new InvalidOperationException($"config/apps.json: app \"{app.Name}\" has an auto-response without both \"on\" and \"publish\".");
         }
 
