@@ -99,17 +99,6 @@ public sealed partial class MonitorService
 
 
     /// <summary>
-    /// Returns a snapshot of the accounts tracked by correlation ID. The records are copies, so later
-    /// bus activity does not change them.
-    /// </summary>
-    public IReadOnlyList<AccountRecord> GetAccounts()
-    {
-        lock (_gate)
-            return [.. _accountsByCorrelation.Values.Select(CopyOf)];
-    }
-
-
-    /// <summary>
     /// Returns a snapshot of every customer the app panel can target: the accounts tracked through the
     /// bus (including pending <c>account.create</c> requests and customers first seen in an
     /// <c>account.updated</c>) and the customers registered with <see cref="TrackExistingAccount"/>.
@@ -119,7 +108,7 @@ public sealed partial class MonitorService
     /// Customers with a number come first, ordered by number; pending requests follow.
     /// The records are copies, so later bus activity does not change them.
     /// </remarks>
-    public IReadOnlyList<AccountRecord> GetKnownAccounts()
+    public IReadOnlyList<AccountRecord> GetAccounts()
     {
         lock (_gate)
         {
@@ -281,7 +270,7 @@ public sealed partial class MonitorService
 
     /// <summary>
     /// Registers a customer that already exists in the systems' databases, such as a seeded one, so
-    /// <see cref="GetKnownAccounts"/> offers it before any message about it has crossed the bus.
+    /// <see cref="GetAccounts"/> offers it before any message about it has crossed the bus.
     /// </summary>
     /// <remarks>
     /// Registering the same customer number again replaces its fields. <see cref="SetBus"/> keeps
@@ -546,7 +535,7 @@ public sealed partial class MonitorService
     }
 
 
-    // The bus's own record of an account wins over the seeded one, the same precedence KnownAccounts uses.
+    // The bus's own record of an account wins over the seeded one, the same precedence GetAccounts uses.
     private bool TryGetKnownAccount(string id, [NotNullWhen(true)] out AccountRecord? record) =>
         _accountsById.TryGetValue(id, out record) || _existingAccounts.TryGetValue(id, out record);
 
