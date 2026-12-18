@@ -1582,6 +1582,13 @@ jobs:
             echo "::notice::Excluded ${#excluded_integration[@]} integration test project(s) from the coverage gate (expected to run in a separate workflow): ${excluded_integration[*]}"
           fi
 
+          # Assemblies that actually ran tests in this job, as in Stage 1. The coverage
+          # gate below fails when this ledger is non-empty but no coverage file was
+          # written, so a collector that stops loading on macOS fails the stage instead
+          # of silently skipping the gate (#332).
+          ran_assemblies_file="$RUNNER_TEMP/stage3-ran-test-assemblies.txt"
+          : > "$ran_assemblies_file"
+
           if [ ${#test_projects[@]} -eq 0 ]; then
             if find ./src -type f \( -name "*.csproj" -o -name "*.vbproj" -o -name "*.fsproj" \) -print -quit 2>/dev/null | grep -q .; then
               echo "❌ No test projects under ./tests but ./src contains projects — refusing to silently skip the coverage gate."
@@ -1675,6 +1682,14 @@ jobs:
               fi
               rm -f "$test_log"
             done <<< "$frameworks"
+            # Same assembly-name rule as Stage 1. This step runs under pipefail, and grep
+            # exits 1 when the csproj sets no <AssemblyName>; the `|| true` covers only
+            # that no-match case (the basename fallback follows).
+            asm=$(grep -oE '<AssemblyName>[^<]+' "$test_proj" 2>/dev/null | head -1 | cut -d'>' -f2 || true)
+            if [ -z "$asm" ]; then
+              asm=$(basename "$test_proj"); asm="${asm%.*}"
+            fi
+            echo "$asm" >> "$ran_assemblies_file"
             echo ""
           done
 
@@ -1695,13 +1710,18 @@ jobs:
 
       - name: Enforce coverage thresholds
         run: |
-          # If no cobertura files were produced (no tests, all test projects
-          # skipped, etc.), the preceding step explicitly skipped report
-          # generation. Mirror that here — gating only when coverage was
-          # actually collected — instead of failing with "Coverage report
-          # not generated!" on jobs that legitimately had nothing to cover.
+          # No cobertura files: skip the gate only when no test assembly ran (no
+          # tests, every test project skipped), as the preceding step skipped
+          # report generation. If tests ran, the collector failed to write
+          # coverage and the gate cannot be evaluated, so fail as Stages 1 and 2
+          # do (#332).
           if ! find ./TestResults -name "coverage.cobertura.xml" -print -quit 2>/dev/null | grep -q .; then
-            echo "ℹ️  No coverage files produced — skipping coverage gate (consistent with the prior 'skipping report generation' notice)."
+            if [ -s "$RUNNER_TEMP/stage3-ran-test-assemblies.txt" ]; then
+              echo "❌ Tests ran but produced no coverage files - the coverage gate cannot be evaluated. Test assemblies that ran:"
+              cat "$RUNNER_TEMP/stage3-ran-test-assemblies.txt"
+              exit 1
+            fi
+            echo "ℹ️  No coverage files produced and no test assembly ran — skipping coverage gate (consistent with the prior 'skipping report generation' notice)."
             exit 0
           fi
           if [ ! -f "CoverageReport/Summary.txt" ]; then
