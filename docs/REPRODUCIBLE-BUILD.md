@@ -11,13 +11,14 @@ application files.
 
 | Asset | What it is |
 |---|---|
-| `EsbDemo.Web-<tag>-<rid>.zip` | A self-contained publish of `EsbDemo.Web` for one runtime identifier. The apps and runtimes are declared once in [`.github/release-apps.json`](../.github/release-apps.json): today `win-x64`, `linux-x64` and `osx-arm64`. |
-| `SHA256SUMS.txt` | One `sha256sum`-format line per file **inside** each zip, keyed `<archive-name>/<path>` (for example `EsbDemo.Web-v1.0.0-linux-x64/EsbDemo.Web.dll`), then one line per zip keyed by its file name. |
+| `EsbDemo.Web-<tag>-<rid>.zip` | A self-contained publish of `EsbDemo.Web` for one runtime identifier, plus the repository `LICENSE` and a `THIRD-PARTY-NOTICES.md` listing the app's NuGet dependencies and their licenses. The apps and runtimes are declared once in [`.github/release-apps.json`](../.github/release-apps.json): today `win-x64`, `linux-x64` and `osx-arm64`. |
+| `EsbDemo.Web-<tag>-<rid>.bom.json` | A CycloneDX SBOM of that archive's project. It carries a serial number and a timestamp, so it is not part of a rebuild comparison. |
+| `SHA256SUMS.txt` | One `sha256sum`-format line per file **inside** each zip, keyed `<archive-name>/<path>` (for example `EsbDemo.Web-v1.0.0-linux-x64/EsbDemo.Web.dll`), then one line per zip and per SBOM keyed by its file name. |
 | `BUILD-MANIFEST.txt` | The tag, commit, build path and build flags, and for each zip its project, runtime, publish flags, exact SDK version and runner image. |
-| `Enterprise-Service-Bus-Demo-app-<tag>.intoto.jsonl` | The SLSA build-provenance bundle. The zips, `SHA256SUMS.txt` and `BUILD-MANIFEST.txt` are all its subjects. |
+| `Enterprise-Service-Bus-Demo-app-<tag>.intoto.jsonl` | The SLSA build-provenance bundle. The zips, the SBOMs, `SHA256SUMS.txt` and `BUILD-MANIFEST.txt` are all its subjects. |
 
-The zip files themselves are **not** reproducible, because each carries the time it was made. Their
-lines in `SHA256SUMS.txt` only confirm that your download is intact. A rebuild is compared on the
+The zip files themselves are **not** reproducible, because each carries the time it was made, and
+neither are the SBOMs. Their lines in `SHA256SUMS.txt` only confirm that your download is intact. A rebuild is compared on the
 files inside.
 
 ## Check a download
@@ -63,7 +64,15 @@ Run this on Linux (the releases are built on `ubuntu-latest`).
      --configuration Release --runtime "$rid" --self-contained true \
      -p:PublishSingleFile=false \
      --output "publish/EsbDemo.Web-$tag-$rid"
+   cp LICENSE "publish/EsbDemo.Web-$tag-$rid/LICENSE"
+   dotnet tool restore
+   pwsh ./scripts/third-party-notices.ps1 -Project src/EsbDemo.Web/EsbDemo.Web.csproj \
+     -OutputPath "publish/EsbDemo.Web-$tag-$rid/THIRD-PARTY-NOTICES.md" -Strict
    ```
+
+   The last three lines add the two files `release.yaml` puts in every archive before hashing it:
+   the repository `LICENSE` and the third-party notices. The notices script needs PowerShell 7
+   (`pwsh`), which the `mcr.microsoft.com/dotnet/sdk` image includes.
 
 5. **Compare** from inside `publish/`, where the `<archive-name>/` keys resolve:
 
