@@ -12,7 +12,7 @@ namespace EsbDemo.Web.Services;
 /// </summary>
 /// <remarks>
 /// The service is a singleton shared by every circuit and is safe to call from any thread.
-/// <see cref="GetEntries"/> and <see cref="GetAccounts"/> return snapshots. Connector handlers run
+/// <see cref="GetEntries"/> and <see cref="GetKnownAccounts"/> return snapshots. Connector handlers run
 /// after the bus lock is released, and a handler, auto-response or timeout task that faults is
 /// logged rather than lost.
 /// </remarks>
@@ -95,17 +95,6 @@ public sealed partial class MonitorService
     {
         lock (_gate)
             return [.. _entries];
-    }
-
-
-    /// <summary>
-    /// Returns a snapshot of the accounts tracked by correlation ID. The records are copies, so later
-    /// bus activity does not change them.
-    /// </summary>
-    public IReadOnlyList<AccountRecord> GetAccounts()
-    {
-        lock (_gate)
-            return [.. _accountsByCorrelation.Values.Select(CopyOf)];
     }
 
 
@@ -546,7 +535,7 @@ public sealed partial class MonitorService
     }
 
 
-    // The bus's own record of an account wins over the seeded one, the same precedence KnownAccounts uses.
+    // The bus's own record of an account wins over the seeded one, the same precedence GetKnownAccounts uses.
     private bool TryGetKnownAccount(string id, [NotNullWhen(true)] out AccountRecord? record) =>
         _accountsById.TryGetValue(id, out record) || _existingAccounts.TryGetValue(id, out record);
 

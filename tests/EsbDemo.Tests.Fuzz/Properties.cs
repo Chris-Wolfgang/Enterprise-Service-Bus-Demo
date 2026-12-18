@@ -263,9 +263,9 @@ public sealed class Properties
 
                     sut.Publish("account.create", "CRM", "corr", fields, isUserInitiated: true);
                     time.Advance(MonitorService.AutoResponseDelay);
-                    var resolved = SpinWait.SpinUntil(() => string.Equals(sut.GetAccounts().Single().Status, "Active", StringComparison.Ordinal), TimeSpan.FromSeconds(5));
+                    var resolved = SpinWait.SpinUntil(() => string.Equals(sut.GetKnownAccounts().Single(a => string.Equals(a.CorrelationId, "corr", StringComparison.Ordinal)).Status, "Active", StringComparison.Ordinal), TimeSpan.FromSeconds(5));
 
-                    var account = sut.GetAccounts().Single();
+                    var account = sut.GetKnownAccounts().Single(a => string.Equals(a.CorrelationId, "corr", StringComparison.Ordinal));
                     return resolved
                         && customerId.IsMatch(account.CustomerId ?? string.Empty)
                         && string.Equals(account.Fields["Name"], name, StringComparison.Ordinal)
