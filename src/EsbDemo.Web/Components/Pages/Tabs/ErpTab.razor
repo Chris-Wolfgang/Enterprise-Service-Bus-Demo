@@ -133,11 +133,15 @@
     protected override async Task OnInitializedAsync()
     {
         _online = new AppOnlineWatch(Monitor, "ERP", () => InvokeAsync(StateHasChanged));
-        _customers = await LoadAsync();
+
+        // Subscribe and start the clock before the first await: a tab disposed while it loads then
+        // unsubscribes and stops the clock in Dispose, instead of starting them afterwards and
+        // staying rooted by the singleton connector and the timer.
+        Connector.DataChanged += OnDataChanged;
         _clock = BuildClock();
         _timer = new PeriodicTimer(TimeSpan.FromSeconds(1), Clock);
         _ = RunClockAsync(_timer);
-        Connector.DataChanged += OnDataChanged;
+        _customers = await LoadAsync();
     }
 
     // Ends when Dispose disposes the timer: WaitForNextTickAsync then returns false.
