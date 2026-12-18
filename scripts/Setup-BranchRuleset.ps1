@@ -52,7 +52,7 @@
 [CmdletBinding()]
 param(
     [Parameter()]
-    [string]$Repository = "Chris-Wolfgang/Enterprise-Service-Bus-Demo",
+    [string]$Repository = "",
     
     [Parameter()]
     [string]$BranchName = "main",
@@ -84,21 +84,22 @@ try {
 }
 
 # Determine repository
-if ($Repository -eq "Chris-Wolfgang/Enterprise-Service-Bus-Demo" -or -not $Repository) {
-    # Placeholders not replaced or no repository specified - auto-detect
+# Auto-detect only when no -Repository was given. An explicit value is always honoured: never compare
+# it with this repository's own name, because a caller (e.g. Fix-BranchRuleset.ps1) run from another
+# clone passes exactly that name and must not have it replaced by the current directory's repository.
+if (-not $Repository) {
     Write-Host "🔍 Detecting current repository..." -ForegroundColor Cyan
     try {
         $repoInfo = gh repo view --json nameWithOwner | ConvertFrom-Json
         $Repository = $repoInfo.nameWithOwner
-        Write-Host "✅ Using repository: $Repository" -ForegroundColor Green
     } catch {
-        if ($Repository -eq "Chris-Wolfgang/Enterprise-Service-Bus-Demo") {
-            Write-Error "❌ Could not detect repository. Please run the setup script (pwsh ./scripts/setup.ps1) first to replace placeholders, or specify -Repository parameter."
-        } else {
-            Write-Error "❌ Could not detect repository. Please run from within a git repository or specify -Repository parameter."
-        }
+        $Repository = ""
+    }
+    if ($LASTEXITCODE -ne 0 -or -not $Repository) {
+        Write-Error "❌ Could not detect repository. Please run from within a git repository or specify -Repository parameter."
         exit 1
     }
+    Write-Host "✅ Using repository: $Repository" -ForegroundColor Green
 } else {
     Write-Host "✅ Using specified repository: $Repository" -ForegroundColor Green
 }
