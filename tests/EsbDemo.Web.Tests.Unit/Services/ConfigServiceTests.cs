@@ -117,4 +117,96 @@ public sealed class ConfigServiceTests
 
         Assert.Equal("unknown.topic", sut.GetTopicLabel("unknown.topic"));
     }
+
+
+
+    [Fact]
+    public async Task LoadAsync_accepts_comments_and_trailing_commas_in_the_config_files()
+    {
+        var sut = await TestConfig.LoadAsync
+        (
+            """
+            [
+              // The only app.
+              { "name": "Solo", "autoResponses": [ { "on": "ping", "publish": "pong" }, ], },
+            ]
+            """,
+            """
+            [
+              /* The only topic. */
+              { "topic": "ping", "label": "Ping", },
+            ]
+            """
+        );
+
+        Assert.Equal("Solo", Assert.Single(sut.Apps).Name);
+        Assert.Equal("Ping", Assert.Single(sut.Topics).Label);
+    }
+
+
+
+    [Theory]
+    [InlineData("""[ { "name": "" } ]""", "[]", "config/apps.json: app #1 has no name.")]
+    [InlineData("""[ { "name": "A" }, null ]""", "[]", "config/apps.json: app #2 has no name.")]
+    [InlineData("""[ { "name": "CRM" }, { "name": "crm" } ]""", "[]", "config/apps.json: the app name \"crm\" is used more than once.")]
+    [InlineData("""[ { "name": "A", "subscribes": null } ]""", "[]", "config/apps.json: app \"A\" has a null \"publishes\", \"subscribes\" or \"autoResponses\"; leave it out or use [].")]
+    [InlineData("""[ { "name": "A", "autoResponses": [ { "on": "ping" } ] } ]""", "[]", "config/apps.json: app \"A\" has an auto-response without both \"on\" and \"publish\".")]
+    [InlineData("""[ { "name": "A", "autoResponses": [ null ] } ]""", "[]", "config/apps.json: app \"A\" has an auto-response without both \"on\" and \"publish\".")]
+    [InlineData("[]", """[ { "topic": " " } ]""", "config/topics.json: topic #1 has no name.")]
+    [InlineData("[]", """[ { "topic": "ping" }, { "topic": "ping" } ]""", "config/topics.json: the topic \"ping\" is configured more than once.")]
+    public async Task LoadAsync_rejects_a_config_that_fails_a_check_and_names_the_entry(string appsJson, string topicsJson, string expectedMessage)
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => TestConfig.LoadAsync(appsJson, topicsJson));
+
+        Assert.Equal(expectedMessage, ex.Message);
+    }
+
+
+
+    [Fact]
+    public async Task LoadAsync_rejects_a_config_file_that_is_not_json_and_names_the_file()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => TestConfig.LoadAsync("[ { \"name\": ", "[]"));
+
+        Assert.Matches("^Config file .*apps\\.json is not valid JSON: ", ex.Message);
+        Assert.IsAssignableFrom<System.Text.Json.JsonException>(ex.InnerException);
+    }
+
+
+
+    [Fact]
+    public async Task LoadAsync_when_the_config_folder_is_missing_says_which_file_was_not_found()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "esb-tests-" + Guid.NewGuid().ToString("N"));
+        var sut = new ConfigService(new FakeWebHostEnvironment(root));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.LoadAsync());
+
+        Assert.Equal("Config file not found: " + Path.Combine(root, "config", "apps.json"), ex.Message);
+        Assert.IsType<DirectoryNotFoundException>(ex.InnerException);
+    }
+
+
+
+    [Fact]
+    public async Task LoadAsync_when_topics_json_is_missing_says_so_and_keeps_the_previous_config()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "esb-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "config"));
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, "config", "apps.json"), """[ { "name": "Solo" } ]""");
+            var sut = new ConfigService(new FakeWebHostEnvironment(root));
+
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.LoadAsync());
+
+            Assert.Equal("Config file not found: " + Path.Combine(root, "config", "topics.json"), ex.Message);
+            Assert.IsType<FileNotFoundException>(ex.InnerException);
+            Assert.Empty(sut.Apps);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

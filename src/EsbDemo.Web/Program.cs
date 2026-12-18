@@ -32,7 +32,16 @@ builder.Services.AddDbContextFactory<DataWarehouseDbContext>(o => o.UseInMemoryD
 var app = builder.Build();
 
 var configService = app.Services.GetRequiredService<ConfigService>();
-await configService.LoadAsync().ConfigureAwait(false);
+try
+{
+    await configService.LoadAsync().ConfigureAwait(false);
+}
+catch (InvalidOperationException ex)
+{
+    // A missing or invalid config/apps.json or config/topics.json: say what is wrong, without a stack trace.
+    await Console.Error.WriteLineAsync($"Configuration error: {ex.Message}").ConfigureAwait(false);
+    return 1;
+}
 
 var scope = app.Services.CreateAsyncScope();
 await using (scope.ConfigureAwait(false))
@@ -88,3 +97,4 @@ app
     .AddInteractiveServerRenderMode();
 
 await app.RunAsync().ConfigureAwait(false);
+return 0;

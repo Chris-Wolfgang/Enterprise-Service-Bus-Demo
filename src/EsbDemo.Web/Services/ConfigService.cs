@@ -38,28 +38,36 @@ public sealed class ConfigService
 
 
     /// <summary>
-    /// Reads <c>config/apps.json</c> and <c>config/topics.json</c> into <see cref="Apps"/> and <see cref="Topics"/>.
+    /// Reads <c>config/apps.json</c> and <c>config/topics.json</c> into <see cref="Apps"/> and <see cref="Topics"/>,
+    /// then checks that every app and topic has a name, no name is used twice and every auto-response names
+    /// both its trigger and its reply.
     /// </summary>
-    /// <returns>A task that completes when both files have been read.</returns>
-    public async Task LoadAsync()
+    /// <remarks>
+    /// The files may contain comments and trailing commas. <see cref="Apps"/> and <see cref="Topics"/> change
+    /// only when both files load and pass the checks.
+    /// </remarks>
+    /// <param name="cancellationToken">A token that cancels reading the files.</param>
+    /// <returns>A task that completes when both files have been read and checked.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A file is missing or is not valid JSON, or the configuration fails a check; the message names the file
+    /// and the offending entry.
+    /// </exception>
+    public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-
-        var appsPath = Path.Combine(_env.ContentRootPath, "config", "apps.json");
-        var appsStream = File.OpenRead(appsPath);
-        await using (appsStream.ConfigureAwait(false))
+        var options = new JsonSerializerOptions
         {
-            Apps = await JsonSerializer.DeserializeAsync<List<AppConfig>>(appsStream, options).ConfigureAwait(false)
-                ?? new List<AppConfig>();
-        }
+            PropertyNameCaseInsensitive = true,
+            AllowTrailingCommas = true,
+            ReadCommentHandling = JsonCommentHandling.Skip
+        };
 
-        var topicsPath = Path.Combine(_env.ContentRootPath, "config", "topics.json");
-        var topicsStream = File.OpenRead(topicsPath);
-        await using (topicsStream.ConfigureAwait(false))
-        {
-            Topics = await JsonSerializer.DeserializeAsync<List<TopicConfig>>(topicsStream, options).ConfigureAwait(false)
-                ?? new List<TopicConfig>();
-        }
+        var apps = await ReadAsync<AppConfig>("apps.json", options, cancellationToken).ConfigureAwait(false);
+        var topics = await ReadAsync<TopicConfig>("topics.json", options, cancellationToken).ConfigureAwait(false);
+
+        Validate(apps, topics);
+
+        Apps = apps;
+        Topics = topics;
     }
 
 
@@ -102,5 +110,74 @@ public sealed class ConfigService
     {
         var config = GetTopic(topic);
         return config?.Label ?? topic;
+    }
+
+
+
+    private async Task<List<T>> ReadAsync<T>(string fileName, JsonSerializerOptions options, CancellationToken cancellationToken)
+    {
+        var path = Path.Combine(_env.ContentRootPath, "config", fileName);
+
+        FileStream stream;
+        try
+        {
+            stream = File.OpenRead(path);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidOperationException($"Config file not found: {path}", ex);
+        }
+
+        await using (stream.ConfigureAwait(false))
+        {
+            try
+            {
+                return await JsonSerializer.DeserializeAsync<List<T>>(stream, options, cancellationToken).ConfigureAwait(false)
+                    ?? new List<T>();
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidOperationException($"Config file {path} is not valid JSON: {ex.Message}", ex);
+            }
+        }
+    }
+
+
+
+    private static void Validate(List<AppConfig> apps, List<TopicConfig> topics)
+    {
+        // App names are matched ignoring case everywhere on the bus, so two names that differ only in
+        // case are the same app.
+        var appNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < apps.Count; i++)
+        {
+            var app = apps[i];
+            if (app is null || string.IsNullOrWhiteSpace(app.Name))
+                throw new InvalidOperationException($"config/apps.json: app #{i + 1} has no name.");
+
+            if (!appNames.Add(app.Name))
+                throw new InvalidOperationException($"config/apps.json: the app name \"{app.Name}\" is used more than once.");
+
+            if (app.Publishes is null || app.Subscribes is null || app.AutoResponses is null)
+                throw new InvalidOperationException($"config/apps.json: app \"{app.Name}\" has a null \"publishes\", \"subscribes\" or \"autoResponses\"; leave it out or use [].");
+
+            foreach (var response in app.AutoResponses)
+            {
+                if (response is null || string.IsNullOrWhiteSpace(response.On) || string.IsNullOrWhiteSpace(response.Publish))
+                    throw new InvalidOperationException($"config/apps.json: app \"{app.Name}\" has an auto-response without both \"on\" and \"publish\".");
+            }
+        }
+
+        // Topics are looked up case-sensitively (see GetTopic).
+        var topicNames = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < topics.Count; i++)
+        {
+            var topic = topics[i];
+            if (topic is null || string.IsNullOrWhiteSpace(topic.Topic))
+                throw new InvalidOperationException($"config/topics.json: topic #{i + 1} has no name.");
+
+            if (!topicNames.Add(topic.Topic))
+                throw new InvalidOperationException($"config/topics.json: the topic \"{topic.Topic}\" is configured more than once.");
+        }
     }
 }
