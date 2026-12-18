@@ -426,13 +426,13 @@ public sealed class ConnectorTests
         h.Monitor.Publish("account.create", "CRM", "corr-1", Fields(("Name", "First Co")), isUserInitiated: true);
         h.Monitor.Publish("account.create", "eCommerce", "corr-2", Fields(("Name", "Second Co")), isUserInitiated: true);
         h.Time.Advance(EsbDemo.Web.Services.MonitorService.AutoResponseDelay);
-        await TestConfig.WaitUntilAsync(() => h.Monitor.GetKnownAccounts().Count(a => string.Equals(a.Status, "Active", StringComparison.Ordinal)) == 2);
+        await TestConfig.WaitUntilAsync(() => h.Monitor.GetAccounts().Count(a => string.Equals(a.Status, "Active", StringComparison.Ordinal)) == 2);
 
         Assert.Equal(2, erpSaved);
         Assert.Equal
         (
             new[] { "CUST0006", "CUST0007" },
-            h.Monitor.GetKnownAccounts().Select(a => a.CustomerId).ToArray()
+            h.Monitor.GetAccounts().Select(a => a.CustomerId).ToArray()
         );
         Assert.Equal
         (
