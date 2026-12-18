@@ -9,8 +9,9 @@
 # - Runs on `pull_request` (and on push to main): the PR's own code AND its own copies of this
 #   workflow and of every analyzer/config file are what get built and tested, so a PR is validated
 #   exactly as it will merge. GitHub hands a pull_request run a read-only GITHUB_TOKEN and no
-#   secrets for forks; nothing here uses a secret, and `permissions: contents: read` applies to
-#   same-repo PRs too. There is nothing for untrusted code to reach.
+#   secrets for forks; nothing here uses a repository secret, the job token reaches only the
+#   changelog check's one `git fetch` URL (never git config), and `permissions: contents: read`
+#   applies to same-repo PRs too. There is nothing for untrusted code to reach.
 # - Gate integrity lives in protected-files.yaml: a separate `pull_request_target` workflow that
 #   never checks out PR code, lists the PR's changed files through the API, and fails any PR that
 #   mixes a protected file (this workflow, .editorconfig, Directory.Build.props, .globalconfig,
@@ -1161,8 +1162,8 @@ jobs:
 
             # Test each framework; collect coverage only for .NET 5.0+ TFMs.
             # netcoreapp3.1 and net4x are tested but excluded from coverage:
-            # netcoreapp3.1 has no matching test TFM on Linux (Stage 1) so its numbers
-            # would not be comparable; net4x cannot use the XPlat collector on Windows.
+            # netcoreapp3.1's coverage is collected and gated on Linux in Stage 1,
+            # which runs it; net4x cannot use the XPlat collector on Windows.
             $collectedCoverage = $false
             foreach ($fw in $frameworks) {
               Write-Host "Testing framework: $fw" -ForegroundColor Yellow
