@@ -783,6 +783,65 @@ public sealed class MonitorServiceTests
 
 
     [Fact]
+    public async Task A_late_auto_response_after_SetBus_is_dropped()
+    {
+        var (sut, time) = await CreateAsync();
+        var supplied = new List<string>();
+        sut.RegisterReplyFieldSupplier
+        (
+            "ERP",
+            (_, f) =>
+            {
+                supplied.Add(f["Name"]);
+                return Task.FromResult<IReadOnlyDictionary<string, string>>(Fields());
+            }
+        );
+        sut.Publish("account.create", "CRM", "corr-old", Fields(("Name", "Old Co")), isUserInitiated: true);
+
+        sut.SetBus("Kafka");
+        sut.Publish("account.create", "CRM", "corr-new", Fields(("Name", "New Co")), isUserInitiated: true);
+        time.Advance(MonitorService.AutoResponseDelay);
+        await TestConfig.WaitUntilAsync(() => Sent(sut, "account.created").Length == 1);
+
+        Assert.Equal(new[] { "New Co" }, supplied);
+        Assert.DoesNotContain(sut.GetEntries(), e => string.Equals(e.CorrelationId, "corr-old", StringComparison.Ordinal));
+        Assert.Equal("corr-new", Assert.Single(sut.GetKnownAccounts()).CorrelationId);
+    }
+
+
+
+    [Fact]
+    public async Task An_auto_response_whose_bus_is_switched_while_it_is_composed_is_dropped()
+    {
+        var (sut, time) = await CreateAsync();
+        var supplierCalls = 0;
+        sut.RegisterReplyFieldSupplier
+        (
+            "ERP",
+            (_, _) =>
+            {
+                if (++supplierCalls == 1)
+                    sut.SetBus("Kafka");
+
+                return Task.FromResult<IReadOnlyDictionary<string, string>>(Fields());
+            }
+        );
+        sut.Publish("account.create", "CRM", "corr-old", Fields(("Name", "Old Co")), isUserInitiated: true);
+        time.Advance(MonitorService.AutoResponseDelay);
+        await TestConfig.WaitUntilAsync(() => supplierCalls == 1);
+
+        sut.Publish("account.create", "CRM", "corr-new", Fields(("Name", "New Co")), isUserInitiated: true);
+        time.Advance(MonitorService.AutoResponseDelay);
+        await TestConfig.WaitUntilAsync(() => Sent(sut, "account.created").Length == 1);
+
+        Assert.Equal(2, supplierCalls);
+        Assert.DoesNotContain(sut.GetEntries(), e => string.Equals(e.CorrelationId, "corr-old", StringComparison.Ordinal));
+        Assert.Equal("corr-new", Assert.Single(sut.GetKnownAccounts()).CorrelationId);
+    }
+
+
+
+    [Fact]
     public async Task KnownAccounts_when_accounts_come_from_every_source_lists_each_customer_once_ordered_with_pending_last()
     {
         var (sut, _) = await CreateAsync();
