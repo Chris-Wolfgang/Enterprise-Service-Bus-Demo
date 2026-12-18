@@ -417,6 +417,47 @@ public sealed class ConnectorTests
 
 
     [Fact]
+    public async Task The_ERP_auto_response_gives_each_new_account_the_next_free_customer_number()
+    {
+        using var h = await ConnectorHarness.CreateAsync();
+        var erpSaved = 0;
+        h.Erp.DataChanged += (_, _) => erpSaved++;
+
+        h.Monitor.Publish("account.create", "CRM", "corr-1", Fields(("Name", "First Co")), isUserInitiated: true);
+        h.Monitor.Publish("account.create", "eCommerce", "corr-2", Fields(("Name", "Second Co")), isUserInitiated: true);
+        h.Time.Advance(EsbDemo.Web.Services.MonitorService.AutoResponseDelay);
+        await TestConfig.WaitUntilAsync(() => h.Monitor.GetKnownAccounts().Count(a => string.Equals(a.Status, "Active", StringComparison.Ordinal)) == 2);
+
+        Assert.Equal(2, erpSaved);
+        Assert.Equal
+        (
+            new[] { "CUST0006", "CUST0007" },
+            h.Monitor.GetKnownAccounts().Select(a => a.CustomerId).ToArray()
+        );
+        Assert.Equal
+        (
+            new[] { "First Co", "Second Co" },
+            h.Query<ErpDbContext, string[]>(db => db.CustMast.Where(c => c.CustNum == "CUST0006" || c.CustNum == "CUST0007").Select(c => c.Name).OrderBy(n => n).ToArray())
+        );
+    }
+
+
+
+    [Fact]
+    public async Task The_ERP_auto_response_to_an_order_adds_no_customer()
+    {
+        using var h = await ConnectorHarness.CreateAsync();
+
+        h.Monitor.Publish("order.place", "eCommerce", "o-1", Fields(("CustomerId", "CUST0001"), ("OrderRef", "ORD-1")), isUserInitiated: true);
+        h.Time.Advance(EsbDemo.Web.Services.MonitorService.AutoResponseDelay);
+        await TestConfig.WaitUntilAsync(() => h.Monitor.GetEntries().Any(e => string.Equals(e.Topic, "order.placed", StringComparison.Ordinal)));
+
+        Assert.Equal(5, h.Query<ErpDbContext, int>(db => db.CustMast.Count()));
+    }
+
+
+
+    [Fact]
     public async Task Seeded_databases_when_created_hold_the_five_well_known_customers()
     {
         using var h = await ConnectorHarness.CreateAsync();

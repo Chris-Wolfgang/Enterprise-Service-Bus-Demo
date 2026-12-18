@@ -602,6 +602,98 @@ public sealed class MonitorServiceTests
 
 
     [Fact]
+    public async Task An_account_created_with_a_number_another_customer_holds_fails_the_request_and_keeps_that_customer()
+    {
+        var (sut, _) = await CreateAsync();
+        sut.TrackExistingAccount("CUST0003", Fields(("CustomerId", "CUST0003"), ("Name", "Initech Solutions")));
+        sut.SetOnline("ERP", online: false);
+        sut.Publish("account.create", "CRM", "corr-1", Fields(("Name", "Brand New Co")), isUserInitiated: true);
+
+        sut.Publish("account.created", "ERP", "corr-1", Fields(("CustomerId", "CUST0003"), ("Name", "Brand New Co")));
+
+        var request = ByCorrelation(sut, "corr-1");
+        Assert.Equal(("Failed", null), (request.Status, request.CustomerId));
+        Assert.Equal("Initech Solutions", ByCustomer(sut, "CUST0003").Fields["Name"]);
+        Assert.Equal
+        (
+            "Customer CUST0003 already exists (Initech Solutions) — not created",
+            Received(sut, "account.created", "CRM")!.Summary
+        );
+    }
+
+
+
+    [Fact]
+    public async Task An_account_created_with_a_number_already_in_use_and_no_request_tracks_nothing_new()
+    {
+        var (sut, _) = await CreateAsync();
+        sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0077"), ("Name", "Only Updated")));
+
+        sut.Publish("account.created", "ERP", "c-9", Fields(("CustomerId", "CUST0077"), ("Name", "Brand New Co")));
+        sut.Publish("account.created", "ERP", null, Fields(("CustomerId", "CUST0077")));
+
+        var account = Assert.Single(sut.GetKnownAccounts());
+        Assert.Equal(("CUST0077", string.Empty, "Only Updated"), (account.CustomerId, account.CorrelationId, account.Fields["Name"]));
+        Assert.All
+        (
+            sut.GetEntries().Where(e => string.Equals(e.Topic, "account.created", StringComparison.Ordinal) && string.Equals(e.AppName, "Data Warehouse", StringComparison.Ordinal)),
+            e => Assert.Equal("Customer CUST0077 already exists (Only Updated) — not created", e.Summary)
+        );
+    }
+
+
+
+    [Fact]
+    public async Task An_account_created_repeated_for_the_same_request_updates_its_account()
+    {
+        var (sut, _) = await CreateAsync();
+        sut.Publish("account.created", "ERP", "c-1", Fields(("CustomerId", "CUST0099"), ("Name", "New Co")));
+
+        sut.Publish("account.created", "ERP", "c-1", Fields(("CustomerId", "CUST0099"), ("Name", "New Co Ltd")));
+
+        var account = Assert.Single(sut.GetKnownAccounts());
+        Assert.Equal(("Active", "New Co Ltd"), (account.Status, account.Fields["Name"]));
+    }
+
+
+
+    [Fact]
+    public async Task An_auto_response_carries_the_values_the_responding_app_supplies()
+    {
+        var (sut, time) = await CreateAsync();
+        var asked = new List<(string Topic, Dictionary<string, string> Fields)>();
+        sut.RegisterReplyFieldSupplier
+        (
+            "ERP",
+            (topic, f) =>
+            {
+                asked.Add((topic, f));
+                return Task.FromResult<IReadOnlyDictionary<string, string>>(Fields(("CustomerId", "CUST0006")));
+            }
+        );
+
+        sut.Publish("account.create", "CRM", "corr-1", Fields(("Name", "Acme Corp 7")), isUserInitiated: true);
+        time.Advance(MonitorService.AutoResponseDelay);
+        await TestConfig.WaitUntilAsync(() => Sent(sut, "account.created").Length == 1);
+
+        var (topic, fields) = Assert.Single(asked);
+        Assert.Equal(("account.created", "Acme Corp 7"), (topic, fields["Name"]));
+        Assert.Equal(("Active", "CUST0006"), (ByCorrelation(sut, "corr-1").Status, ByCorrelation(sut, "corr-1").CustomerId));
+    }
+
+
+
+    [Fact]
+    public async Task RegisterReplyFieldSupplier_when_the_supplier_is_null_throws()
+    {
+        var (sut, _) = await CreateAsync();
+
+        Assert.Throws<ArgumentNullException>(() => sut.RegisterReplyFieldSupplier("ERP", null!));
+    }
+
+
+
+    [Fact]
     public async Task Publish_when_account_created_has_no_correlation_id_tracks_it_by_customer_id_only()
     {
         var (sut, _) = await CreateAsync();

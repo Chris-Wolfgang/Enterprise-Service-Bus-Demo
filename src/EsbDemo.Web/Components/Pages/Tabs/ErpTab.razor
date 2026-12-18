@@ -235,7 +235,7 @@
     private void StartNew()
     {
         // A preview only: SaveNew picks the number again against the database.
-        _newCustNum  = NextFreeCustNum(_customers.Select(c => c.CustNum));
+        _newCustNum  = ErpConnector.NextFreeCustNum(_customers.Select(c => c.CustNum));
         _editName    = "";
         _editEmail   = "";
         _editPhone   = "";
@@ -266,21 +266,10 @@
             ModDate    = now
         };
 
-        // The customer master is shared by every session, and the number shown since StartNew may have
-        // been taken since (by another session, or by a customer that arrived over the bus). Pick it
-        // again from the database, one save at a time, so two saves never insert the same key.
-        await NewCustomerGate.WaitAsync();
-        try
-        {
-            await using var db = await DbFactory.CreateDbContextAsync();
-            cust.CustNum = NextFreeCustNum(await db.CustMast.Select(c => c.CustNum).ToListAsync());
-            db.CustMast.Add(cust);
-            await db.SaveChangesAsync();
-        }
-        finally
-        {
-            NewCustomerGate.Release();
-        }
+        // The customer master is shared by every session and by the ERP's auto-response, and the
+        // number shown since StartNew may have been taken since. The connector picks it again from
+        // the database, one new customer at a time, so two saves never insert the same key.
+        await Connector.AddWithNextFreeNumberAsync(cust);
 
         _newCustNum = cust.CustNum;
 
@@ -290,20 +279,6 @@
         _mode = ErpMode.Detail;
 
         Connector.PublishNew(cust);
-    }
-
-    // Serializes New Customer saves across sessions: the tab is per circuit, the database is not.
-    private static readonly SemaphoreSlim NewCustomerGate = new(1, 1);
-
-    // The ERP auto-response also mints CUSTnnnn numbers, so skip any that are already taken.
-    private static string NextFreeCustNum(IEnumerable<string> taken)
-    {
-        var used = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
-        var nextNum = used.Count + 1;
-        while (used.Contains($"CUST{nextNum:D4}"))
-            nextNum++;
-
-        return $"CUST{nextNum:D4}";
     }
 
     private void CancelNew()
