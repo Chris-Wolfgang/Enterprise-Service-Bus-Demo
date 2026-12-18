@@ -16,6 +16,10 @@ public sealed class ErpConnector
     private readonly IDbContextFactory<ErpDbContext> _dbFactory;
     private readonly TimeProvider _timeProvider;
 
+    // Serializes picking and saving new customer numbers: the customer master is shared by every
+    // session and by the auto-response, so two new customers never get the same number.
+    private static readonly SemaphoreSlim NewCustomerGate = new(1, 1);
+
 
     /// <summary>Fired after an inbound ESB message updates the ERP database.</summary>
     public event EventHandler? DataChanged;
@@ -40,6 +44,55 @@ public sealed class ErpConnector
         _dbFactory = dbFactory;
         _timeProvider = timeProvider;
         monitor.RegisterHandler("ERP", HandleInboundAsync);
+        monitor.RegisterReplyFieldSupplier("ERP", SupplyReplyFieldsAsync);
+    }
+
+
+    /// <summary>
+    /// Adds a new customer to the ERP customer master under the next free customer number.
+    /// </summary>
+    /// <remarks>
+    /// The number is picked from the database while no other new customer is being saved, and is
+    /// written to <see cref="CustMast.CustNum"/> of <paramref name="cust"/>.
+    /// </remarks>
+    /// <param name="cust">The customer to add; its <see cref="CustMast.CustNum"/> is replaced.</param>
+    /// <returns>A task that completes once the customer is saved.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="cust"/> is <see langword="null"/>.</exception>
+    public async Task AddWithNextFreeNumberAsync(CustMast cust)
+    {
+        ArgumentNullException.ThrowIfNull(cust);
+
+        await NewCustomerGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var db = await _dbFactory.CreateDbContextAsync().ConfigureAwait(false);
+            await using var dbDisposal = db.ConfigureAwait(false);
+
+            cust.CustNum = NextFreeCustNum(await db.CustMast.Select(c => c.CustNum).ToListAsync().ConfigureAwait(false));
+            await db.CustMast.AddAsync(cust).ConfigureAwait(false);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            NewCustomerGate.Release();
+        }
+    }
+
+
+    /// <summary>
+    /// Returns the lowest <c>CUSTnnnn</c> number, from one past the count of <paramref name="taken"/>,
+    /// that is not in <paramref name="taken"/>.
+    /// </summary>
+    /// <param name="taken">The customer numbers already in use.</param>
+    /// <returns>The next free customer number.</returns>
+    internal static string NextFreeCustNum(IEnumerable<string> taken)
+    {
+        var used = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
+        var nextNum = used.Count + 1;
+        while (used.Contains($"CUST{nextNum:D4}"))
+            nextNum++;
+
+        return $"CUST{nextNum:D4}";
     }
 
 
@@ -133,8 +186,8 @@ public sealed class ErpConnector
 
         if (cust is null)
         {
-            // Only reached for the ERP's own account.created (its auto-response, or a Customer Created
-            // sent from the ERP app panel): store the customer it announces.
+            // Only reached for a Customer Created sent from the ERP app panel (the auto-response has
+            // already stored its customer): store the customer it announces.
             if (string.Equals(topic, "account.created", StringComparison.Ordinal))
                 await CreateFromEsbAsync(db, customerId, fields).ConfigureAwait(false);
 
@@ -169,7 +222,35 @@ public sealed class ErpConnector
         }
     }
 
-    /// <summary>Adds the customer the ERP minted for an <c>account.created</c> reply.</summary>
+    // The ERP answers account.create with account.created: it adds the requested customer under its
+    // next free number and announces that number, so the reply never carries a number in use.
+    private async Task<IReadOnlyDictionary<string, string>> SupplyReplyFieldsAsync(string topic, Dictionary<string, string> fields)
+    {
+        if (!string.Equals(topic, "account.created", StringComparison.Ordinal))
+            return new Dictionary<string, string>();
+
+        fields.TryGetValue("Name", out var name);
+        fields.TryGetSet("Email", out var email);
+        fields.TryGetSet("Phone", out var phone);
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var cust = new CustMast
+        {
+            CustNum = string.Empty,
+            Name    = name ?? string.Empty,
+            Email   = email,
+            Phone   = phone,
+            AddDate = now,
+            ModDate = now
+        };
+
+        await AddWithNextFreeNumberAsync(cust).ConfigureAwait(false);
+        DataChanged?.Invoke(this, EventArgs.Empty);
+
+        return new Dictionary<string, string> { ["CustomerId"] = cust.CustNum };
+    }
+
+    /// <summary>Adds the customer announced by an ERP <c>account.created</c> sent from the app panel.</summary>
     private async Task CreateFromEsbAsync(ErpDbContext db, string customerId, Dictionary<string, string> fields)
     {
         fields.TryGetValue("Name",  out var name);

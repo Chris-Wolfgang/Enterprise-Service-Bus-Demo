@@ -51,6 +51,10 @@ public sealed partial class MonitorService
     private readonly Dictionary<string, Func<string, Dictionary<string, string>, Task>> _handlers
         = new(StringComparer.OrdinalIgnoreCase);
 
+    // Reply field suppliers — keyed by app name, asked for the values the app's auto-response carries
+    private readonly Dictionary<string, Func<string, Dictionary<string, string>, Task<IReadOnlyDictionary<string, string>>>> _replyFieldSuppliers
+        = new(StringComparer.OrdinalIgnoreCase);
+
     // Account tracking
     private readonly Dictionary<string, AccountRecord> _accountsByCorrelation = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AccountRecord> _accountsById = new(StringComparer.OrdinalIgnoreCase);
@@ -200,8 +204,8 @@ public sealed partial class MonitorService
     /// </summary>
     /// <remarks>
     /// The handler is also called with the app's own auto-response, and awaited, before that reply
-    /// is published, so the responding system stores what it announces. For example, the ERP saves
-    /// the customer it mints for <c>account.created</c> before the other systems receive it.
+    /// is published, so the responding system stores what it announces before the other systems
+    /// receive it.
     /// </remarks>
     /// <param name="appName">The app name, matched case-insensitively.</param>
     /// <param name="handler">Receives the topic and a copy of the payload.</param>
@@ -209,6 +213,31 @@ public sealed partial class MonitorService
     {
         lock (_gate)
             _handlers[appName] = handler;
+    }
+
+
+    /// <summary>
+    /// Registers the app's own source of values for its auto-responses, such as the next free
+    /// customer number the ERP gives a new account in <c>account.created</c>.
+    /// </summary>
+    /// <remarks>
+    /// The supplier is called when the app's auto-response is due, before the responding app's
+    /// handler runs, with the reply topic and a copy of the reply as composed so far: the request's
+    /// payload, with configured defaults in the fields it left missing or empty. The values the
+    /// supplier returns replace those.
+    /// </remarks>
+    /// <param name="appName">The app name, matched case-insensitively.</param>
+    /// <param name="supplier">Returns the fields the app puts in its reply to that topic; empty for none.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="supplier"/> is <see langword="null"/>.</exception>
+    public void RegisterReplyFieldSupplier(
+        string appName,
+        Func<string, Dictionary<string, string>, Task<IReadOnlyDictionary<string, string>>> supplier
+    )
+    {
+        ArgumentNullException.ThrowIfNull(supplier);
+
+        lock (_gate)
+            _replyFieldSuppliers[appName] = supplier;
     }
 
 
@@ -368,7 +397,7 @@ public sealed partial class MonitorService
 
             TrackAccountCreate(topic, sourceApp, correlationId, fields);
 
-            var oldAccountFields = CaptureOldAccountFields(topic, fields);
+            var oldAccountFields = CaptureOldAccountFields(topic, correlationId, fields);
 
             var summary = BuildSummary(fields);
             var cssClass = _config.GetTopicCssClass(topic);
@@ -497,6 +526,16 @@ public sealed partial class MonitorService
         if (!string.IsNullOrEmpty(correlationId))
             _accountsByCorrelation.TryGetValue(correlationId, out record);
 
+        // The number already belongs to another customer: the create failed, and the customer the
+        // systems hold keeps its record.
+        if (FindCustomerNumberOwner(customerId, record) is not null)
+        {
+            if (record is not null && record.CustomerId is null)
+                record.Status = "Failed";
+
+            return;
+        }
+
         if (record is not null)
         {
             record.CustomerId = customerId;
@@ -522,17 +561,40 @@ public sealed partial class MonitorService
     }
 
 
-    private Dictionary<string, string>? CaptureOldAccountFields(string topic, Dictionary<string, string> fields)
+    // Caller holds _gate. For an account.updated, the customer's fields before the update; for an
+    // account.created whose number already belongs to another customer, that customer's fields.
+    private Dictionary<string, string>? CaptureOldAccountFields(
+        string topic,
+        string? correlationId,
+        Dictionary<string, string> fields
+    )
     {
-        if (!string.Equals(topic, "account.updated", StringComparison.Ordinal) ||
-            !fields.TryGetValue("CustomerId", out var id) ||
-            !TryGetKnownAccount(id, out var existing))
-        {
+        if (!fields.TryGetValue("CustomerId", out var id))
             return null;
+
+        AccountRecord? existing = null;
+
+        if (string.Equals(topic, "account.updated", StringComparison.Ordinal))
+        {
+            TryGetKnownAccount(id, out existing);
+        }
+        else if (string.Equals(topic, "account.created", StringComparison.Ordinal))
+        {
+            AccountRecord? request = null;
+            if (!string.IsNullOrEmpty(correlationId))
+                _accountsByCorrelation.TryGetValue(correlationId, out request);
+
+            existing = FindCustomerNumberOwner(id, request);
         }
 
-        return new Dictionary<string, string>(existing.Fields);
+        return existing is null ? null : new Dictionary<string, string>(existing.Fields);
     }
+
+
+    // Caller holds _gate. The customer that already holds customerId, unless it is the account
+    // tracked for this same request (a repeated account.created for it).
+    private AccountRecord? FindCustomerNumberOwner(string customerId, AccountRecord? request) =>
+        TryGetKnownAccount(customerId, out var owner) && !ReferenceEquals(owner, request) ? owner : null;
 
 
     // The bus's own record of an account wins over the seeded one, the same precedence GetAccounts uses.
@@ -745,8 +807,7 @@ public sealed partial class MonitorService
         await Task.Delay(AutoResponseDelay, _timeProvider, CancellationToken.None).ConfigureAwait(false);
 
         // The reply describes the same customer or order as the request, so the request's values
-        // win. Generated defaults only fill fields the request did not carry or left empty, such
-        // as the CustomerId the ERP mints for account.created.
+        // win. Generated defaults only fill fields the request left missing or empty.
         var merged = new Dictionary<string, string>(originalFields);
         foreach (var kv in GenerateDefaultFields(responseTopic))
         {
@@ -754,8 +815,20 @@ public sealed partial class MonitorService
                 merged[kv.Key] = kv.Value;
         }
 
-        // Let the responding system store what it is about to announce (the ERP saves the customer
-        // it minted) before any other system receives the reply.
+        // The responding system supplies the values it owns, such as the ERP's next free customer
+        // number for account.created, in place of a generated placeholder.
+        Func<string, Dictionary<string, string>, Task<IReadOnlyDictionary<string, string>>>? supplier;
+        lock (_gate)
+            _replyFieldSuppliers.TryGetValue(respondingApp, out supplier);
+
+        if (supplier is not null)
+        {
+            foreach (var kv in await supplier(responseTopic, new Dictionary<string, string>(merged)).ConfigureAwait(false))
+                merged[kv.Key] = kv.Value;
+        }
+
+        // Let the responding system store what it is about to announce before any other system
+        // receives the reply.
         Func<string, Dictionary<string, string>, Task>? responderHandler;
         lock (_gate)
             _handlers.TryGetValue(respondingApp, out responderHandler);
@@ -900,6 +973,13 @@ public sealed partial class MonitorService
         {
             fields.TryGetValue("CustomerId", out var id);
             fields.TryGetValue("Name", out var name);
+
+            // The number already belongs to another customer, so no system inserts this one.
+            if (oldFields is not null)
+            {
+                oldFields.TryGetValue("Name", out var existingName);
+                return $"Customer {id} already exists ({existingName ?? "?"}) — not created";
+            }
 
             // The CRM keeps no pending account for its own Create Customer request: its connector
             // inserts a new account when the ERP's account.created arrives.
