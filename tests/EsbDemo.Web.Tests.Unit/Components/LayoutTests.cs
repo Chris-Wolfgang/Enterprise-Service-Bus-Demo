@@ -282,4 +282,40 @@ public sealed class LayoutTests : ComponentTestBase
         );
         Assert.Equal("CUST0001", sent.Fields["CustomerId"]);
     }
+
+
+
+    [Fact]
+    public void An_open_customer_picker_keeps_showing_the_chosen_customer_when_an_earlier_sorting_customer_arrives_before_the_next_edit()
+    {
+        Monitor.TrackExistingAccount("CUST0005", Fields(("CustomerId", "CUST0005"), ("Name", "Late Co")));
+        var cut = Render<AppPanel>();
+        Assert.Single
+        (
+            cut.FindAll(".app-card")[0].QuerySelectorAll(".btn-action"),
+            b => string.Equals(b.TextContent.Trim(), "Update Customer", StringComparison.Ordinal)
+        ).Click();
+        cut.Find(".dialog-select").Change("CUST0005");
+
+        Monitor.Publish("account.created", "ERP", "CUST0001", Fields(("CustomerId", "CUST0001"), ("Name", "Early Co")));
+        cut.Find("input.dialog-input").Input("Late Co Ltd");
+
+        Assert.Equal(3, cut.FindAll(".dialog-select option").Count);
+        Assert.Equal
+        (
+            new[] { "CUST0005" },
+            cut
+                .FindAll(".dialog-select option")
+                .Where(o => o.HasAttribute("selected"))
+                .Select(o => o.GetAttribute("value"))
+                .ToArray()
+        );
+        cut.Find(".btn-submit").Click();
+        Assert.Contains
+        (
+            "CUST0005",
+            Assert.Single(SentBy("CRM"), e => string.Equals(e.Topic, "account.updated", StringComparison.Ordinal)).Summary,
+            StringComparison.Ordinal
+        );
+    }
 }
