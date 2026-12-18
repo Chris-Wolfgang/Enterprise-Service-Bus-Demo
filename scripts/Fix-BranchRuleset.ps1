@@ -4,9 +4,15 @@
     Fixes branch rulesets by disabling existing ones and recreating with the correct configuration.
 
 .DESCRIPTION
-    This script inspects the existing branch rulesets for a repository, disables all of them,
-    and renames any ruleset named "Protect main branch" to "Protect main branch (old)" so that
-    Setup-BranchRuleset.ps1 can create a fresh ruleset without conflicts.
+    This script inspects the existing branch rulesets for a repository, renames any ruleset named
+    "Protect main branch" to "Protect main branch (old)", runs Setup-BranchRuleset.ps1 to create a
+    fresh "Protect main branch" ruleset, and disables the existing rulesets.
+
+    The replacement is created and verified BEFORE anything is disabled, so the branch is never left
+    without protection: the rename leaves the old ruleset active, and the existing rulesets are only
+    disabled once an active "Protect main branch" ruleset that did not exist before is found through
+    the API. If Setup-BranchRuleset.ps1 is missing, fails, is cancelled, or the new ruleset cannot be
+    verified, the rename is reverted, nothing is disabled, and the script exits 1.
 
     The script presents a plan of all changes before executing and prompts for confirmation.
 
@@ -179,6 +185,15 @@ if ($plan.Count -eq 0) {
     exit 0
 }
 
+# Setup-BranchRuleset.ps1 creates the replacement. It deletes itself after its first successful run,
+# so check for it before changing anything rather than after the old rulesets are already disabled.
+$setupScript = Join-Path $PSScriptRoot "Setup-BranchRuleset.ps1"
+if (-not (Test-Path -LiteralPath $setupScript)) {
+    Write-Host "Setup-BranchRuleset.ps1 not found next to this script ($setupScript)." -ForegroundColor Red
+    Write-Host "It creates the replacement ruleset, so nothing was changed. Restore it from the template and re-run." -ForegroundColor Yellow
+    exit 1
+}
+
 Write-Host "Planned changes:" -ForegroundColor Yellow
 Write-Host ""
 
@@ -189,6 +204,9 @@ foreach ($item in $plan) {
         $stepNumber++
     }
 }
+Write-Host ""
+Write-Host "Order: rename first (the old ruleset stays active), then create the new '$targetRulesetName' ruleset" -ForegroundColor Gray
+Write-Host "with Setup-BranchRuleset.ps1, then disable only after the new ruleset is verified active." -ForegroundColor Gray
 
 Write-Host ""
 
@@ -206,76 +224,142 @@ if ($Force) {
 Write-Host ""
 
 # Execute the plan
-$errors = 0
+function Invoke-RulesetUpdate {
+    # PUTs a partial ruleset update. Returns $true on success.
+    param([object]$RulesetId, [hashtable]$Payload, [string]$Description)
 
+    Write-Host "  Updating ruleset [$RulesetId]: $Description..." -ForegroundColor Cyan
+    $tempFile = [System.IO.Path]::GetTempFileName()
+    $Payload | ConvertTo-Json -Depth 5 | Out-File -FilePath $tempFile -Encoding utf8NoBOM
+    try {
+        $result = gh api `
+            --method PUT `
+            -H "Accept: application/vnd.github+json" `
+            -H "X-GitHub-Api-Version: 2022-11-28" `
+            "/repos/$Repository/rulesets/$RulesetId" `
+            --input $tempFile 2>&1
+
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "  Done." -ForegroundColor Green
+            return $true
+        }
+        Write-Host "  Failed: $result" -ForegroundColor Red
+        return $false
+    } catch {
+        Write-Host "  Error: $($_.Exception.Message)" -ForegroundColor Red
+        return $false
+    } finally {
+        if (Test-Path $tempFile) {
+            Remove-Item $tempFile -Force
+        }
+    }
+}
+
+function Undo-Rename {
+    # Gives every ruleset renamed in step 1 its original name back. Returns the number of failures.
+    param([object[]]$Renamed)
+
+    $undoErrors = 0
+    foreach ($r in $Renamed) {
+        if (-not (Invoke-RulesetUpdate -RulesetId $r.id -Payload @{ name = $r.name } -Description "Revert rename -> '$($r.name)'")) { $undoErrors++ }
+    }
+    return $undoErrors
+}
+
+function Exit-WithoutDisabling {
+    # Reverts the renames and stops. Nothing has been disabled at this point, so the old rulesets
+    # keep protecting the branch.
+    param([string]$Reason, [object[]]$Renamed)
+
+    Write-Host ""
+    Write-Host $Reason -ForegroundColor Red
+    if (@($Renamed).Count -gt 0) {
+        Write-Host "Reverting the rename so the existing ruleset keeps its name..." -ForegroundColor Yellow
+        $undoErrors = Undo-Rename -Renamed $Renamed
+        if ($undoErrors -gt 0) {
+            Write-Host "$undoErrors rename(s) could not be reverted; rename them back by hand at https://github.com/$Repository/settings/rules" -ForegroundColor Red
+        }
+    }
+    Write-Host "No ruleset was disabled; the existing rulesets still protect the branch." -ForegroundColor Yellow
+    exit 1
+}
+
+$originalIds = @($rulesets | ForEach-Object { $_.id })
+
+# Step 1: rename only. Enforcement is left as it is, so the old ruleset keeps protecting the branch
+# while it is out of the way of the new one's name.
+Write-Host "Step 1: rename" -ForegroundColor Cyan
+$renamed = @()
 foreach ($item in $plan) {
-    $ruleset = $item.ruleset
-    $rulesetId = $ruleset.id
-
-    # Build the update payload — apply rename and disable together in one API call
-    $updatePayload = @{}
-
-    foreach ($action in $item.actions) {
-        switch ($action.type) {
-            "rename" {
-                $updatePayload["name"] = $action.newName
-            }
-            "disable" {
-                $updatePayload["enforcement"] = "disabled"
-            }
-        }
+    $rename = $item.actions | Where-Object { $_.type -eq "rename" } | Select-Object -First 1
+    if (-not $rename) { continue }
+    if (Invoke-RulesetUpdate -RulesetId $item.ruleset.id -Payload @{ name = $rename.newName } -Description $rename.description) {
+        $renamed += @{ id = $item.ruleset.id; name = $item.ruleset.name }
+    } else {
+        Exit-WithoutDisabling -Reason "Renaming '$($item.ruleset.name)' failed." -Renamed $renamed
     }
+}
 
-    if ($updatePayload.Count -gt 0) {
-        $descriptions = ($item.actions | ForEach-Object { $_.description }) -join " + "
-        Write-Host "  Updating ruleset [$rulesetId]: $descriptions..." -ForegroundColor Cyan
+# Step 2: create the replacement, then verify it through the API rather than trusting the exit code
+# alone (Setup-BranchRuleset.ps1 exits 0 when its own prompt is answered 'no').
+Write-Host ""
+Write-Host "Step 2: running Setup-BranchRuleset.ps1 to create a fresh ruleset..." -ForegroundColor Cyan
+Write-Host ""
+$global:LASTEXITCODE = 0
+try {
+    & $setupScript -Repository $Repository
+    $setupExit = $LASTEXITCODE
+} catch {
+    Write-Host "Setup-BranchRuleset.ps1 threw: $($_.Exception.Message)" -ForegroundColor Red
+    $setupExit = 1
+}
+if ($setupExit -ne 0) {
+    Exit-WithoutDisabling -Reason "Setup-BranchRuleset.ps1 failed (exit code $setupExit)." -Renamed $renamed
+}
 
-        $jsonPayload = $updatePayload | ConvertTo-Json -Depth 5
-        $tempFile = [System.IO.Path]::GetTempFileName()
-        $jsonPayload | Out-File -FilePath $tempFile -Encoding utf8NoBOM
-
-        try {
-            $result = gh api `
-                --method PUT `
-                -H "Accept: application/vnd.github+json" `
-                -H "X-GitHub-Api-Version: 2022-11-28" `
-                "/repos/$Repository/rulesets/$rulesetId" `
-                --input $tempFile 2>&1
-
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "  Done." -ForegroundColor Green
-            } else {
-                Write-Host "  Failed: $result" -ForegroundColor Red
-                $errors++
-            }
-        } catch {
-            Write-Host "  Error: $($_.Exception.Message)" -ForegroundColor Red
-            $errors++
-        } finally {
-            if (Test-Path $tempFile) {
-                Remove-Item $tempFile -Force
-            }
-        }
+Write-Host ""
+Write-Host "Verifying the new '$targetRulesetName' ruleset..." -ForegroundColor Cyan
+$verifyErr = [System.IO.Path]::GetTempFileName()
+try {
+    $verifyJson = gh api `
+        -H "Accept: application/vnd.github+json" `
+        -H "X-GitHub-Api-Version: 2022-11-28" `
+        "/repos/$Repository/rulesets?per_page=100" `
+        2> $verifyErr
+    $verifyExit = $LASTEXITCODE
+} finally {
+    Remove-Item -LiteralPath $verifyErr -Force -ErrorAction SilentlyContinue
+}
+$newRuleset = $null
+if ($verifyExit -eq 0) {
+    try {
+        $newRuleset = @($verifyJson | ConvertFrom-Json) |
+            Where-Object { $_.name -eq $targetRulesetName -and $_.enforcement -eq "active" -and $originalIds -notcontains $_.id } |
+            Select-Object -First 1
+    } catch {
+        $newRuleset = $null
     }
+}
+if (-not $newRuleset) {
+    Exit-WithoutDisabling -Reason "No new active '$targetRulesetName' ruleset was found after Setup-BranchRuleset.ps1 ran." -Renamed $renamed
+}
+Write-Host "  Found [$($newRuleset.id)] $($newRuleset.name) (enforcement: active)." -ForegroundColor Green
+
+# Step 3: the replacement is active, so the existing rulesets can now be disabled.
+Write-Host ""
+Write-Host "Step 3: disable" -ForegroundColor Cyan
+$errors = 0
+foreach ($item in $plan) {
+    $disable = $item.actions | Where-Object { $_.type -eq "disable" } | Select-Object -First 1
+    if (-not $disable) { continue }
+    if (-not (Invoke-RulesetUpdate -RulesetId $item.ruleset.id -Payload @{ enforcement = "disabled" } -Description $disable.description)) { $errors++ }
 }
 
 Write-Host ""
 
 if ($errors -gt 0) {
-    Write-Host "$errors action(s) failed. Review the errors above." -ForegroundColor Red
+    Write-Host "$errors action(s) failed. The new ruleset [$($newRuleset.id)] is active; review the errors above." -ForegroundColor Red
     exit 1
-} else {
-    Write-Host "All changes applied successfully." -ForegroundColor Green
-    Write-Host ""
-
-    # Invoke Setup-BranchRuleset.ps1 to create a fresh ruleset
-    $setupScript = Join-Path $PSScriptRoot "Setup-BranchRuleset.ps1"
-    if (Test-Path $setupScript) {
-        Write-Host "Running Setup-BranchRuleset.ps1 to create a fresh ruleset..." -ForegroundColor Cyan
-        Write-Host ""
-        & $setupScript -Repository $Repository
-    } else {
-        Write-Host "Setup-BranchRuleset.ps1 not found. Run it manually to create a fresh ruleset." -ForegroundColor Yellow
-        Write-Host "View rulesets at: https://github.com/$Repository/settings/rules" -ForegroundColor Cyan
-    }
 }
+Write-Host "All changes applied successfully. The new ruleset [$($newRuleset.id)] is active." -ForegroundColor Green
+Write-Host "View rulesets at: https://github.com/$Repository/settings/rules" -ForegroundColor Cyan
