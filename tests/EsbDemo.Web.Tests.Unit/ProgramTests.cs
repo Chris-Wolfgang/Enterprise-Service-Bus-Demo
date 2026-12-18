@@ -29,7 +29,7 @@ public sealed class ProgramTests
         await using var factory = new WebApplicationFactory<Program>();
         using var client = factory.CreateClient();
 
-        var known = factory.Services.GetRequiredService<EsbDemo.Web.Services.MonitorService>().GetKnownAccounts();
+        var known = factory.Services.GetRequiredService<EsbDemo.Web.Services.MonitorService>().GetAccounts();
 
         Assert.Equal
         (

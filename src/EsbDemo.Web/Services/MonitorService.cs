@@ -12,7 +12,7 @@ namespace EsbDemo.Web.Services;
 /// </summary>
 /// <remarks>
 /// The service is a singleton shared by every circuit and is safe to call from any thread.
-/// <see cref="GetEntries"/> and <see cref="GetKnownAccounts"/> return snapshots. Connector handlers run
+/// <see cref="GetEntries"/> and <see cref="GetAccounts"/> return snapshots. Connector handlers run
 /// after the bus lock is released, and a handler, auto-response or timeout task that faults is
 /// logged rather than lost.
 /// </remarks>
@@ -108,7 +108,7 @@ public sealed partial class MonitorService
     /// Customers with a number come first, ordered by number; pending requests follow.
     /// The records are copies, so later bus activity does not change them.
     /// </remarks>
-    public IReadOnlyList<AccountRecord> GetKnownAccounts()
+    public IReadOnlyList<AccountRecord> GetAccounts()
     {
         lock (_gate)
         {
@@ -270,7 +270,7 @@ public sealed partial class MonitorService
 
     /// <summary>
     /// Registers a customer that already exists in the systems' databases, such as a seeded one, so
-    /// <see cref="GetKnownAccounts"/> offers it before any message about it has crossed the bus.
+    /// <see cref="GetAccounts"/> offers it before any message about it has crossed the bus.
     /// </summary>
     /// <remarks>
     /// Registering the same customer number again replaces its fields. <see cref="SetBus"/> keeps
@@ -535,7 +535,7 @@ public sealed partial class MonitorService
     }
 
 
-    // The bus's own record of an account wins over the seeded one, the same precedence GetKnownAccounts uses.
+    // The bus's own record of an account wins over the seeded one, the same precedence GetAccounts uses.
     private bool TryGetKnownAccount(string id, [NotNullWhen(true)] out AccountRecord? record) =>
         _accountsById.TryGetValue(id, out record) || _existingAccounts.TryGetValue(id, out record);
 
