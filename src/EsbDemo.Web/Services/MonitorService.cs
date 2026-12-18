@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using EsbDemo.Core.Config;
 using EsbDemo.Core.Services;
+using EsbDemo.Web.Connectors;
 using EsbDemo.Web.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -653,7 +654,8 @@ public sealed partial class MonitorService
             _accountsById[id] = record;
         }
 
-        foreach (var kv in fields) record.Fields[kv.Key] = kv.Value;
+        // An empty value changes nothing in any system (the connectors skip it), so the record keeps its value.
+        foreach (var kv in fields.Where(field => ContactFields.IsSet(field.Value))) record.Fields[kv.Key] = kv.Value;
     }
 
 
@@ -1040,7 +1042,8 @@ public sealed partial class MonitorService
         {
             var changes = new List<string>();
 
-            foreach (var kv in fields.Where(kv => !string.Equals(kv.Key, "CustomerId", StringComparison.Ordinal)))
+            // An empty value changes nothing in any system (the connectors skip it), so it is no change.
+            foreach (var kv in fields.Where(field => !string.Equals(field.Key, "CustomerId", StringComparison.Ordinal) && ContactFields.IsSet(field.Value)))
             {
                 if (oldFields.TryGetValue(kv.Key, out var oldVal) &&
                     !string.Equals(oldVal, kv.Value, StringComparison.Ordinal))
