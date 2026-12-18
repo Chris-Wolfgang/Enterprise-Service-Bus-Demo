@@ -602,6 +602,21 @@ public sealed class MonitorServiceTests
 
 
     [Fact]
+    public async Task An_account_updated_with_an_empty_email_neither_diffs_nor_tracks_it_as_the_connectors_ignore_it()
+    {
+        var (sut, _) = await CreateAsync();
+        sut.TrackExistingAccount("CUST0001", Fields(("CustomerId", "CUST0001"), ("Name", "A"), ("Email", "a@acme.com")));
+
+        sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001"), ("Name", "B"), ("Email", "")));
+
+        Assert.Equal("Name: \"A\" → \"B\"", Received(sut, "account.updated", "ERP")!.Summary);
+        var tracked = ByCustomer(sut, "CUST0001").Fields;
+        Assert.Equal(("B", "a@acme.com"), (tracked["Name"], tracked["Email"]));
+    }
+
+
+
+    [Fact]
     public async Task An_account_created_with_a_number_another_customer_holds_fails_the_request_and_keeps_that_customer()
     {
         var (sut, _) = await CreateAsync();
