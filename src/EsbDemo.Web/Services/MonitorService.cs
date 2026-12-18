@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using EsbDemo.Core.Config;
 using EsbDemo.Core.Services;
 using EsbDemo.Web.Connectors;
@@ -804,7 +805,7 @@ public sealed partial class MonitorService
                             Direction = MonitorDirection.Timeout,
                             Topic = "account.create",
                             CorrelationId = correlationId,
-                            Summary = "No response from ERP after 10s — account creation pending",
+                            Summary = AccountCreateTimeoutSummary(),
                             CssClass = "topic-timeout"
                         }
                     );
@@ -820,6 +821,23 @@ public sealed partial class MonitorService
         {
             // account.created arrived in time — no action needed
         }
+    }
+
+
+    /// <summary>
+    /// The timeout entry's text, naming the apps configured to answer <c>account.create</c> and the
+    /// <see cref="AccountCreateTimeout"/>.
+    /// </summary>
+    private string AccountCreateTimeoutSummary()
+    {
+        var responders = _config.Apps
+            .Where(a => a.AutoResponses.Exists(r => string.Equals(r.On, "account.create", StringComparison.Ordinal)))
+            .Select(a => a.Name)
+            .ToList();
+        var from = responders.Count == 0 ? string.Empty : " from " + string.Join(" or ", responders);
+        var seconds = AccountCreateTimeout.TotalSeconds.ToString(CultureInfo.InvariantCulture);
+
+        return $"No response{from} after {seconds}s — account creation pending";
     }
 
 
@@ -1017,10 +1035,10 @@ public sealed partial class MonitorService
 
             // The CRM keeps no pending account for its own Create Customer request: its connector
             // inserts a new account when the ERP's account.created arrives.
-            if (string.Equals(appName, "CRM", StringComparison.Ordinal))
+            if (string.Equals(appName, "CRM", StringComparison.OrdinalIgnoreCase))
                 return $"Inserted new account — AccountNumber {id ?? "?"}: {name ?? "?"}";
 
-            if (string.Equals(appName, "Data Warehouse", StringComparison.Ordinal))
+            if (string.Equals(appName, "Data Warehouse", StringComparison.OrdinalIgnoreCase))
                 return $"Inserted new record — Account {id ?? "?"}: {name ?? "?"}";
         }
 

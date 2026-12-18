@@ -1072,4 +1072,85 @@ public sealed class MonitorServiceTests
         Assert.Equal("N: 1", entries[0].Summary);
         Assert.Equal("N: " + MonitorService.MaxEntries.ToString(System.Globalization.CultureInfo.InvariantCulture), entries[^1].Summary);
     }
+
+
+
+    [Fact]
+    public async Task The_account_create_timeout_names_the_app_configured_to_answer_and_the_timeout()
+    {
+        var config = await TestConfig.LoadAsync
+        (
+            """
+            [
+              { "name": "Front", "publishes": [ "account.create" ] },
+              { "name": "Billing", "subscribes": [ "account.create" ], "autoResponses": [ { "on": "account.create", "publish": "account.created" } ] }
+            ]
+            """,
+            "[]"
+        );
+        var time = new FakeTimeProvider();
+        var sut = new MonitorService(config, time);
+        sut.SetOnline("Billing", online: false);
+
+        sut.Publish("account.create", "Front", "corr-1", Fields(("Name", "Acme")), isUserInitiated: true);
+        time.Advance(MonitorService.AccountCreateTimeout);
+        await TestConfig.WaitUntilAsync(() => sut.GetEntries().Any(e => e.Direction == MonitorDirection.Timeout));
+
+        Assert.Equal
+        (
+            "No response from Billing after 10s — account creation pending",
+            sut.GetEntries().Single(e => e.Direction == MonitorDirection.Timeout).Summary
+        );
+    }
+
+
+
+    [Fact]
+    public async Task The_account_create_timeout_names_no_app_when_none_is_configured_to_answer()
+    {
+        var config = await TestConfig.LoadAsync("""[ { "name": "Front", "publishes": [ "account.create" ] } ]""", "[]");
+        var time = new FakeTimeProvider();
+        var sut = new MonitorService(config, time);
+
+        sut.Publish("account.create", "Front", "corr-1", Fields(("Name", "Acme")), isUserInitiated: true);
+        time.Advance(MonitorService.AccountCreateTimeout);
+        await TestConfig.WaitUntilAsync(() => sut.GetEntries().Any(e => e.Direction == MonitorDirection.Timeout));
+
+        Assert.Equal
+        (
+            "No response after 10s — account creation pending",
+            sut.GetEntries().Single(e => e.Direction == MonitorDirection.Timeout).Summary
+        );
+    }
+
+
+
+    [Fact]
+    public async Task An_account_created_summary_for_the_crm_and_the_warehouse_matches_their_names_ignoring_case()
+    {
+        var config = await TestConfig.LoadAsync
+        (
+            """
+            [
+              { "name": "crm", "subscribes": [ "account.created" ] },
+              { "name": "DATA WAREHOUSE", "subscribes": [ "account.created" ] }
+            ]
+            """,
+            "[]"
+        );
+        var sut = new MonitorService(config, new FakeTimeProvider());
+
+        sut.Publish("account.created", "ERP", "CUST0099", Fields(("CustomerId", "CUST0099"), ("Name", "New Co")));
+
+        Assert.Equal
+        (
+            "Inserted new account — AccountNumber CUST0099: New Co",
+            Received(sut, "account.created", "crm")!.Summary
+        );
+        Assert.Equal
+        (
+            "Inserted new record — Account CUST0099: New Co",
+            Received(sut, "account.created", "DATA WAREHOUSE")!.Summary
+        );
+    }
 }

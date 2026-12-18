@@ -70,4 +70,34 @@ public sealed class ProgramTests
         Assert.Equal(HttpStatusCode.OK, home.StatusCode);
         Assert.Contains("An error occurred while processing your request.", await error.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
+
+
+
+    [Fact]
+    public async Task Host_when_the_config_files_are_missing_prints_which_file_and_stops_before_serving()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "esb-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var originalError = Console.Error;
+        using var error = new StringWriter();
+        Console.SetError(error);
+        try
+        {
+            await using var factory = new WebApplicationFactory<Program>()
+                .WithWebHostBuilder(b => b.UseContentRoot(root));
+
+            Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+            Assert.Contains
+            (
+                "Configuration error: Config file not found: " + Path.Combine(root, "config", "apps.json"),
+                error.ToString(),
+                StringComparison.Ordinal
+            );
+        }
+        finally
+        {
+            Console.SetError(originalError);
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
