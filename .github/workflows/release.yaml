@@ -906,9 +906,19 @@ jobs:
             10.0.x
             11.0.x
 
+      # nuget-license (third-party notices) and CycloneDX (SBOM) are pinned in
+      # .config/dotnet-tools.json at the tag; never installed unversioned.
+      - name: Restore CI tools
+        shell: bash
+        run: dotnet tool restore
+
       # Hashes are taken from the exact files that go into the zip, in this job, so what a
       # verifier compares against is what shipped. sha256sum format ("<hash>  <key>", LF),
       # keyed <archive-name>/<path inside the archive>.
+      # Every archive carries the repository LICENSE and THIRD-PARTY-NOTICES.md (the
+      # project's NuGet closure, rendered by scripts/third-party-notices.ps1), added before
+      # hashing so both are in SHA256SUMS.txt (#330). reproducible-build.yaml adds the same
+      # two files the same way, so the tree it compares is the tree that ships.
       - name: Publish self-contained build, hash its files and zip it
         shell: bash
         env:
@@ -928,6 +938,20 @@ jobs:
             --self-contained "$SELF_CONTAINED" \
             -p:PublishSingleFile="$SINGLE_FILE" \
             --output "publish/$archive"
+          for f in LICENSE THIRD-PARTY-NOTICES.md; do
+            if [ -e "publish/$archive/$f" ]; then
+              echo "::error::dotnet publish already wrote publish/$archive/$f - refusing to overwrite it with the release's own copy."
+              exit 1
+            fi
+          done
+          cp LICENSE "publish/$archive/LICENSE"
+          # -Strict: an archive without its notices must not ship, so a nuget-license failure
+          # fails the release here instead of warning and leaving the file out.
+          pwsh ./scripts/third-party-notices.ps1 -Project "$PROJECT" -OutputPath "publish/$archive/THIRD-PARTY-NOTICES.md" -Strict
+          if [ ! -s "publish/$archive/THIRD-PARTY-NOTICES.md" ]; then
+            echo "::error::scripts/third-party-notices.ps1 wrote no publish/$archive/THIRD-PARTY-NOTICES.md."
+            exit 1
+          fi
           mkdir -p app meta
           (cd "publish/$archive" && find . -type f | sed 's|^\./||' | sort) | while IFS= read -r f; do
             printf '%s  %s/%s\n' "$(sha256sum < "publish/$archive/$f" | cut -d' ' -f1)" "$archive" "$f"
@@ -939,6 +963,27 @@ jobs:
           echo "$(wc -l < "meta/$archive.sha256") files hashed into meta/$archive.sha256"
           ls -l app
 
+      # One CycloneDX SBOM per archive, attached to the release beside its zip (#330). It is
+      # not inside the zip and not in the reproducible-build comparison: CycloneDX stamps a
+      # serial number and a timestamp into every document.
+      - name: Generate the app SBOM (CycloneDX)
+        shell: bash
+        env:
+          APP: ${{ matrix.app }}
+          PROJECT: ${{ matrix.project }}
+          RID: ${{ matrix.rid }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          archive="${APP}-${TAG_NAME}-${RID}"
+          mkdir -p sbom
+          dotnet CycloneDX "$PROJECT" --output sbom --filename "$archive.bom.json" --json
+          if ! jq -e '.bomFormat == "CycloneDX" and (.components | length) > 0' "sbom/$archive.bom.json" > /dev/null; then
+            echo "::error::sbom/$archive.bom.json is missing, is not a CycloneDX document, or lists no components."
+            exit 1
+          fi
+          echo "sbom/$archive.bom.json: $(jq '.components | length' "sbom/$archive.bom.json") components"
+
       - name: Upload app artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -946,6 +991,7 @@ jobs:
           path: |
             ./app/*.zip
             ./meta/*
+            ./sbom/*.bom.json
           retention-days: 90
           if-no-files-found: error
 
@@ -985,15 +1031,16 @@ jobs:
           zips=(./dl/app/*.zip)
           sums=(./dl/meta/*.sha256)
           rows=(./dl/meta/*.tsv)
-          if [ "${#zips[@]}" -eq 0 ] || [ "${#zips[@]}" -ne "${#sums[@]}" ] || [ "${#zips[@]}" -ne "${#rows[@]}" ]; then
-            echo "::error::Expected one zip, one hash list and one manifest row per app/runtime; got ${#zips[@]}/${#sums[@]}/${#rows[@]}."
+          boms=(./dl/sbom/*.bom.json)
+          if [ "${#zips[@]}" -eq 0 ] || [ "${#zips[@]}" -ne "${#sums[@]}" ] || [ "${#zips[@]}" -ne "${#rows[@]}" ] || [ "${#zips[@]}" -ne "${#boms[@]}" ]; then
+            echo "::error::Expected one zip, one hash list, one manifest row and one SBOM per app/runtime; got ${#zips[@]}/${#sums[@]}/${#rows[@]}/${#boms[@]}."
             exit 1
           fi
           mkdir -p app
-          cp "${zips[@]}" app/
+          cp "${zips[@]}" "${boms[@]}" app/
           {
             cat "${sums[@]}" | sort -k2
-            (cd app && sha256sum -- *.zip)
+            (cd app && sha256sum -- *.zip *.bom.json)
           } > app/SHA256SUMS.txt
           {
             echo "Release:        $TAG_NAME"
@@ -1015,23 +1062,25 @@ jobs:
             echo "what a rebuild is compared against (docs/REPRODUCIBLE-BUILD.md). Rebuild at the build"
             echo "path above: the Razor generator embeds absolute .razor paths in EsbDemo.Web.pdb. The"
             echo "Last-Modified values in <app>.staticwebassets.endpoints.json are build times and differ"
-            echo "on every build. The archives' own lines are for download integrity only."
+            echo "on every build. The archives' own lines, and the lines of each archive's CycloneDX SBOM"
+            echo "(<archive-name>.bom.json, attached beside it), are for download integrity only."
           } > app/BUILD-MANIFEST.txt
           echo "SHA256SUMS.txt: $(wc -l < app/SHA256SUMS.txt) lines"
           cat app/BUILD-MANIFEST.txt
 
-      - name: Attest build provenance for the app zips, hashes and manifest
+      - name: Attest build provenance for the app zips, SBOMs, hashes and manifest
         id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: |
             ./app/*.zip
+            ./app/*.bom.json
             ./app/SHA256SUMS.txt
             ./app/BUILD-MANIFEST.txt
 
       # `gh` is pre-installed on the runner, so no third-party action is needed
       # to upload release assets (zizmor superfluous-actions).
-      - name: Attach app zips, hashes, manifest and provenance to release
+      - name: Attach app zips, SBOMs, hashes, manifest and provenance to release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -1045,7 +1094,7 @@ jobs:
           fi
           cp "$BUNDLE_PATH" "./app/${GITHUB_REPOSITORY##*/}-app-${TAG_NAME}.intoto.jsonl"
           shopt -s nullglob
-          files=(./app/*.zip ./app/SHA256SUMS.txt ./app/BUILD-MANIFEST.txt ./app/*.intoto.jsonl)
+          files=(./app/*.zip ./app/*.bom.json ./app/SHA256SUMS.txt ./app/BUILD-MANIFEST.txt ./app/*.intoto.jsonl)
           echo "Uploading ${#files[@]} asset(s) to release $TAG_NAME"
           gh release upload "$TAG_NAME" "${files[@]}" --clobber
 
