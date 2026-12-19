@@ -1,4 +1,5 @@
 using System.Collections;
+using EsbDemo.Core.Config;
 using EsbDemo.Transport;
 
 namespace EsbDemo.Web.Services;
@@ -35,6 +36,6 @@ internal sealed class ConfigSubscriptions : IReadOnlyCollection<TransportSubscri
 
 
 
-    private IEnumerable<EsbDemo.Core.Config.AppConfig> Subscribers() =>
+    private IEnumerable<AppConfig> Subscribers() =>
         _config.Apps.Where(app => app.Subscribes.Count > 0);
 }
