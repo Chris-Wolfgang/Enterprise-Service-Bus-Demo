@@ -55,6 +55,11 @@ internal sealed class UnavailableMessageTransport : IMessageTransport
 
 
 
+    public Task<int> ReplayAsync(string app, long fromSequence, CancellationToken cancellationToken) =>
+        Task.FromException<int>(new InvalidOperationException(_reason));
+
+
+
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
 

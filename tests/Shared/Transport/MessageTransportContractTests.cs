@@ -182,6 +182,69 @@ public abstract class MessageTransportContractTests
 
 
 
+    [Fact]
+    public async Task A_replay_delivers_again_from_the_sequence_in_sequence_order_across_the_apps_topics()
+    {
+        await using var sut = await StartAsync();
+        var log = new DeliveryLog(sut);
+        await sut.PublishAsync(Envelope(1, "order.place", "Shop"), CancellationToken.None);
+        await sut.PublishAsync(Envelope(2, "invoice.sent", "Accounts"), CancellationToken.None);
+        await sut.PublishAsync(Envelope(3, "order.place", "Shop"), CancellationToken.None);
+        await sut.PublishAsync(Envelope(4, "invoice.sent", "Accounts"), CancellationToken.None);
+        await log.WaitForAsync("Billing", 4, _deliveryTimeout);
+
+        var count = await sut.ReplayAsync("Billing", 2, CancellationToken.None);
+
+        var replayed = (await log.WaitForReplaysAsync("Billing", 3, _deliveryTimeout)).ToList();
+        Assert.Equal(3, count);
+        Assert.Equal(new long[] { 2, 3, 4 }, replayed.Select(e => e.Sequence));
+        Assert.Equal(Envelope(3, "order.place", "Shop") with { Fields = replayed[1].Fields }, replayed[1]);
+        Assert.Equal(Envelope(3, "order.place", "Shop").Fields, replayed[1].Fields);
+        await Task.Delay(_quietPeriod);
+        Assert.Empty(log.ReplaysFor("Orders"));
+        Assert.Equal(7, log.For("Billing").Count);
+    }
+
+
+
+    [Fact]
+    public async Task A_replay_to_a_paused_app_leaves_nothing_waiting_for_it()
+    {
+        await using var sut = await StartAsync();
+        var log = new DeliveryLog(sut);
+        await sut.PauseAsync("Billing", CancellationToken.None);
+        for (var sequence = 1; sequence <= 3; sequence++)
+            await sut.PublishAsync(Envelope(sequence, "order.place", "Shop"), CancellationToken.None);
+        await WaitForBacklogAsync(sut, "Billing", 3);
+
+        await sut.ReplayAsync("Billing", 2, CancellationToken.None);
+        await WaitForBacklogAsync(sut, "Billing", 0);
+        await sut.ResumeAsync("Billing", CancellationToken.None);
+        await sut.PublishAsync(Envelope(4, "order.place", "Shop"), CancellationToken.None);
+
+        var received = await log.WaitForAsync("Billing", 3, _deliveryTimeout);
+        await Task.Delay(_quietPeriod);
+        Assert.Equal(new long[] { 2, 3, 4 }, log.For("Billing").Select(e => e.Sequence));
+        Assert.Equal(new long[] { 2, 3 }, log.ReplaysFor("Billing").Select(e => e.Sequence));
+        Assert.Equal(3, received.Count);
+    }
+
+
+
+    [Fact]
+    public async Task A_replay_for_an_app_with_no_subscriptions_delivers_nothing_and_before_start_it_throws()
+    {
+        await using (var unstarted = await CreateTransportAsync())
+            await Assert.ThrowsAsync<InvalidOperationException>(() => unstarted.ReplayAsync("Billing", 1, CancellationToken.None));
+
+        await using var sut = await StartAsync();
+        await sut.PublishAsync(Envelope(1, "order.place", "Shop"), CancellationToken.None);
+
+        Assert.Equal(0, await sut.ReplayAsync("Nobody", 1, CancellationToken.None));
+    }
+
+
+
     /// <summary>A message with one field, numbered <paramref name="sequence"/>.</summary>
     protected static MessageEnvelope Envelope(long sequence, string topic, string source, string? correlationId = "corr") =>
         new()
@@ -251,6 +314,32 @@ public abstract class MessageTransportContractTests
                 .Where(d => string.Equals(d.App, app, StringComparison.Ordinal))
                 .Select(d => d.Envelope)
                 .ToList();
+
+
+
+        public IReadOnlyList<MessageEnvelope> ReplaysFor(string app) =>
+            _deliveries
+                .Where(d => d.IsReplay && string.Equals(d.App, app, StringComparison.Ordinal))
+                .Select(d => d.Envelope)
+                .ToList();
+
+
+
+        /// <summary>Waits until <paramref name="app"/> has had at least <paramref name="count"/> replayed messages, and returns them.</summary>
+        public async Task<IReadOnlyList<MessageEnvelope>> WaitForReplaysAsync(string app, int count, TimeSpan timeout)
+        {
+            var deadline = DateTime.UtcNow + timeout;
+            IReadOnlyList<MessageEnvelope> replayed;
+            do
+            {
+                await Task.Delay(20);
+                replayed = ReplaysFor(app);
+            }
+            while (replayed.Count < count && DateTime.UtcNow < deadline);
+
+            Assert.True(replayed.Count >= count, $"{app} had {replayed.Count} of {count} replayed messages in {timeout}.");
+            return replayed;
+        }
 
 
 

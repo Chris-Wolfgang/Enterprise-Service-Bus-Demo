@@ -71,4 +71,11 @@ public sealed record MonitorEntry
     /// when the app came back online. The monitor styles these rows as queued deliveries.
     /// </summary>
     public bool IsQueued { get; init; }
+
+
+
+    /// <summary>
+    /// Gets a value indicating whether the entry records a message delivered again by a replay.
+    /// </summary>
+    public bool IsReplayed { get; init; }
 }
