@@ -35,6 +35,11 @@ public abstract class ComponentTestBase : BunitContext, IAsyncLifetime
 
 
 
+    /// <summary>Saves the bus choice to a file of this test's own, deleted afterwards.</summary>
+    protected BusSettingsStore BusSettings { get; private set; } = null!;
+
+
+
     /// <summary>Receives what <see cref="Home"/> logs.</summary>
     protected FakeLogger<Home> HomeLogger { get; } = new();
 
@@ -46,6 +51,8 @@ public abstract class ComponentTestBase : BunitContext, IAsyncLifetime
         Monitor = new MonitorService(Config, Time);
 
         var suffix = Guid.NewGuid().ToString("N");
+        BusSettings = new BusSettingsStore(Path.Combine(Path.GetTempPath(), "esb-bus-" + suffix, "bus-settings.json"));
+        Services.AddSingleton(BusSettings);
         Services.AddSingleton<TimeProvider>(Time);
         Services.AddSingleton(Config);
         Services.AddSingleton(Monitor);
@@ -81,7 +88,14 @@ public abstract class ComponentTestBase : BunitContext, IAsyncLifetime
 
 
 
-    Task IAsyncLifetime.DisposeAsync() => Task.CompletedTask;
+    Task IAsyncLifetime.DisposeAsync()
+    {
+        var folder = Path.GetDirectoryName(BusSettings.Path)!;
+        if (Directory.Exists(folder))
+            Directory.Delete(folder, recursive: true);
+
+        return Task.CompletedTask;
+    }
 
 
 

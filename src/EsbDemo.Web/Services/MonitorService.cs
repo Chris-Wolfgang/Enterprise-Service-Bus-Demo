@@ -82,19 +82,35 @@ public sealed partial class MonitorService
     private readonly Dictionary<string, AccountRecord> _accountsByCorrelation = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AccountRecord> _accountsById = new(StringComparer.OrdinalIgnoreCase);
 
-    // Customers that already exist in the systems' databases (the seeded ones). SetBus keeps them,
+    // Customers that already exist in the systems' databases (the seeded ones). ResetLog keeps them,
     // because switching the bus does not reset the databases.
     private readonly Dictionary<string, AccountRecord> _existingAccounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CancellationTokenSource> _pendingCreateCts = new(StringComparer.Ordinal);
 
-    // Bumped by SetBus. An auto-response scheduled before the switch carries the old value and is
+    // Bumped by ResetLog. An auto-response scheduled before the reset carries the old value and is
     // dropped, so a reply to a request from the old log never reaches the reset one.
     private int _busGeneration;
 
     /// <summary>
-    /// Gets the name of the bus implementation in use. Defaults to <c>Mock</c>.
+    /// Gets the name of the bus provider in use, such as <c>Mock</c> or <c>Kafka</c>. It is chosen at
+    /// startup and does not change while the app runs.
     /// </summary>
-    public string SelectedBus { get; private set; } = "Mock";
+    public string SelectedBus => _transport.Name;
+
+
+
+    /// <summary>
+    /// Gets why the bus provider could not be started, or <see langword="null"/> if it is running.
+    /// While it is set, nothing is published.
+    /// </summary>
+    public string? BusError { get; private set; }
+
+
+
+    /// <summary>
+    /// Gets a value indicating whether the bus provider is running, so messages can be published.
+    /// </summary>
+    public bool IsBusAvailable => BusError is null;
 
 
     /// <summary>
@@ -246,10 +262,28 @@ public sealed partial class MonitorService
     /// <summary>
     /// Starts the transport with every configured app's subscriptions.
     /// </summary>
+    /// <remarks>
+    /// When the transport cannot start, for example because its broker cannot be reached, the app
+    /// keeps running: <see cref="BusError"/> says why, and nothing is published.
+    /// </remarks>
     /// <param name="cancellationToken">A token that cancels starting.</param>
-    /// <returns>A task that completes once the transport can publish and deliver.</returns>
-    public Task StartAsync(CancellationToken cancellationToken = default) =>
-        _transport.StartAsync(new ConfigSubscriptions(_config), cancellationToken);
+    /// <returns>A task that completes once the transport has started or failed to.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _transport.StartAsync(new ConfigSubscriptions(_config), cancellationToken).ConfigureAwait(false);
+            BusError = null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            BusError = ex.Message;
+            LogBusUnavailable(_logger, ex, _transport.Name);
+        }
+
+        NotifyChanged();
+    }
 
 
     /// <summary>
@@ -356,7 +390,7 @@ public sealed partial class MonitorService
     /// <see cref="GetAccounts"/> offers it before any message about it has crossed the bus.
     /// </summary>
     /// <remarks>
-    /// Registering the same customer number again replaces its fields. <see cref="SetBus"/> keeps
+    /// Registering the same customer number again replaces its fields. <see cref="ResetLog"/> keeps
     /// these registrations.
     /// </remarks>
     /// <param name="customerId">The shared customer number, such as <c>CUST0001</c>.</param>
@@ -387,15 +421,14 @@ public sealed partial class MonitorService
 
 
     /// <summary>
-    /// Switches the bus implementation and resets the log, account tracking, pending timeouts,
-    /// scheduled auto-responses and queued messages.
+    /// Clears the message log and the account tracking, and drops pending timeouts, scheduled
+    /// auto-responses and the queued counts. Messages still waiting in the transport from before the
+    /// reset are dropped when they arrive. The bus provider does not change.
     /// </summary>
-    /// <param name="bus">The name of the bus to use.</param>
-    public void SetBus(string bus)
+    public void ResetLog()
     {
         lock (_gate)
         {
-            SelectedBus = bus;
             _busGeneration++;
             _entries.Clear();
 
@@ -448,11 +481,14 @@ public sealed partial class MonitorService
     {
         if (fields is null) throw new ArgumentNullException(nameof(fields));
 
+        if (!IsBusAvailable)
+            return;
+
         PublishCore(topic, sourceApp, correlationId, fields, isUserInitiated, busGeneration: null);
     }
 
 
-    // Publishes unless busGeneration is set and SetBus has run since it was read: the check and the
+    // Publishes unless busGeneration is set and ResetLog has run since it was read: the check and the
     // publish share one hold of the lock, so a reset cannot slip in between.
     private void PublishCore(
         string topic,
@@ -983,7 +1019,7 @@ public sealed partial class MonitorService
     {
         await Task.Delay(AutoResponseDelay, _timeProvider, CancellationToken.None).ConfigureAwait(false);
 
-        // The bus was switched while the reply was waiting: the request it answers is gone.
+        // The log was reset while the reply was waiting: the request it answers is gone.
         lock (_gate)
         {
             if (busGeneration != _busGeneration)
@@ -1123,7 +1159,7 @@ public sealed partial class MonitorService
 
 
     // Invokes each subscriber on its own, so one throwing UI subscriber neither stops the others
-    // nor propagates into the Publish / SetOnline / SetBus call that raised the event (#165).
+    // nor propagates into the Publish / SetOnline / ResetLog call that raised the event (#165).
     private void NotifyChanged()
     {
         if (Volatile.Read(ref _onChanged) is not { } handlers)
@@ -1146,6 +1182,11 @@ public sealed partial class MonitorService
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "An OnChanged subscriber threw")]
     private static partial void LogSubscriberFault(ILogger logger, Exception exception);
+
+
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "The {Provider} bus could not be started; publishing is disabled")]
+    private static partial void LogBusUnavailable(ILogger logger, Exception exception, string provider);
 
 
     private static string? BuildReceiverSummary(
