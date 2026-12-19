@@ -55,6 +55,30 @@ html, body {
     cursor: pointer;
 }
 
+.btn-reset-log {
+    background: transparent;
+    color: #cbd5e1;
+    border: 1px solid #4a5568;
+    border-radius: 4px;
+    padding: 0.2rem 0.5rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.bus-notice {
+    background: #fef9c3;
+    color: #713f12;
+    border-bottom: 1px solid #fde047;
+    padding: 0.4rem 1rem;
+    font-size: 0.85rem;
+}
+
+.bus-notice-error {
+    background: #fee2e2;
+    color: #7f1d1d;
+    border-bottom-color: #fca5a5;
+}
+
 .bus-badge {
     background: #4f46e5;
     color: #fff;

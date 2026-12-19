@@ -1,19 +1,37 @@
 @inherits LayoutComponentBase
 @inject MonitorService Monitor
+@inject BusSettingsStore BusSettings
 
 <div class="esb-layout">
     <header class="esb-header">
         <span class="esb-title">ESB Demo</span>
         <div class="bus-selector">
             <label for="bus-select">Bus:</label>
-            <select id="bus-select" @bind="_selectedBus" @bind:after="OnBusChanged" class="bus-select">
-                <option value="Mock">Mock In-Memory</option>
-                <option value="Kafka" disabled>Apache Kafka (coming soon)</option>
-                <option value="RabbitMQ" disabled>RabbitMQ Streams (coming soon)</option>
+            <select id="bus-select" @bind="_choice" @bind:after="OnBusChosenAsync" class="bus-select">
+                @foreach (var (name, label) in BusProviders.All)
+                {
+                    <option value="@name">@label</option>
+                }
             </select>
+            <button class="btn-reset-log" title="Clear the message log and account tracking" @onclick="Monitor.ResetLog">Reset log</button>
         </div>
         <span class="bus-badge">@Monitor.SelectedBus</span>
     </header>
+    @if (_saveError is not null)
+    {
+        <div class="bus-notice bus-notice-error" role="alert">Could not save the bus choice: @_saveError</div>
+    }
+    else if (_restartTo is not null)
+    {
+        <div class="bus-notice" role="status">Restart the app to switch to @BusProviders.LabelOf(_restartTo).</div>
+    }
+    @if (Monitor.BusError is { } busError)
+    {
+        <div class="bus-notice bus-notice-error bus-unavailable" role="alert">
+            The @BusProviders.LabelOf(Monitor.SelectedBus) bus is unavailable: @busError
+            Publishing is disabled. Choose another bus above and restart the app.
+        </div>
+    }
     <div class="esb-body">
         <nav class="esb-app-panel">
             <AppPanel />
@@ -31,10 +49,34 @@
 </div>
 
 @code {
-    private string _selectedBus = "Mock";
+    private string _choice = BusProviders.Mock;
+    private string? _restartTo;
+    private string? _saveError;
 
-    private void OnBusChanged()
+    /// <summary>
+    /// Shows the provider saved for the next start, and the restart prompt when it differs from the running one.
+    /// </summary>
+    protected override void OnInitialized()
     {
-        Monitor.SetBus(_selectedBus);
+        _choice = BusSettings.SavedProvider ?? Monitor.SelectedBus;
+        _restartTo = RestartTarget(_choice);
     }
+
+    // The provider is fixed for the life of the process: save the choice for the next start.
+    private async Task OnBusChosenAsync()
+    {
+        try
+        {
+            await BusSettings.SaveAsync(_choice);
+            _saveError = null;
+            _restartTo = RestartTarget(_choice);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _saveError = ex.Message;
+        }
+    }
+
+    private string? RestartTarget(string choice) =>
+        string.Equals(choice, Monitor.SelectedBus, StringComparison.OrdinalIgnoreCase) ? null : choice;
 }

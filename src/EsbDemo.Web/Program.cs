@@ -1,5 +1,3 @@
-using EsbDemo.Transport;
-using EsbDemo.Transport.Mock;
 using EsbDemo.Web.Components;
 using EsbDemo.Web.Connectors;
 using EsbDemo.Web.Data.Crm;
@@ -18,7 +16,11 @@ builder.Services
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ConfigService>();
-builder.Services.AddSingleton<IMessageTransport>(_ => new MockMessageTransport());
+// The bus provider is chosen once, at startup: Bus:Provider, which the selector saves to
+// bus-settings.json in the user's app-data folder for the next start.
+var busSettings = await BusSettingsStore.LoadAsync(builder.Configuration, Console.Error).ConfigureAwait(false);
+builder.Services.AddSingleton(busSettings);
+builder.Services.AddSingleton(sp => BusProviders.Create(builder.Configuration.GetSection("Bus"), sp));
 builder.Services.AddSingleton<MonitorService>();
 builder.Services.AddSingleton<CrmConnector>();
 builder.Services.AddSingleton<ErpConnector>();
