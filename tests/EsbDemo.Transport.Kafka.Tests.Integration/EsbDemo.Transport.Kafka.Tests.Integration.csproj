@@ -6,6 +6,8 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<IsPackable>false</IsPackable>
 		<IsTestProject>true</IsTestProject>
+		<!-- The Kafka broker is a Linux x64 container: pr.yaml runs (and coverage-gates) this project in Stage 1 only, and skips it on the ARM64 and Windows stages. -->
+		<RequiresLinuxContainers>true</RequiresLinuxContainers>
 	</PropertyGroup>
 
 	<ItemGroup>
