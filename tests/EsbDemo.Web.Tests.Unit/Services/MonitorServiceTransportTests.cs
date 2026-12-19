@@ -101,9 +101,11 @@ public sealed class MonitorServiceTransportTests
         Assert.Equal(1, sut.Count);
         var subscription = Assert.Single(sut);
         Assert.Equal(("Listener", "ping"), (subscription.App, Assert.Single(subscription.Topics)));
-        var untyped = ((System.Collections.IEnumerable)sut).GetEnumerator();
-        Assert.True(untyped.MoveNext());
-        Assert.Same(typeof(TransportSubscription), untyped.Current.GetType());
+        var untyped = new List<object?>();
+        foreach (var item in (System.Collections.IEnumerable)sut)
+            untyped.Add(item);
+
+        Assert.IsType<TransportSubscription>(Assert.Single(untyped));
     }
 
 

@@ -824,18 +824,16 @@ public sealed partial class MonitorService
     // and keeps the old-to-new diff until every subscriber has received the message.
     private void TrackDeliveries(string topic, long sequence, Dictionary<string, string>? oldAccountFields)
     {
-        var subscribers = 0;
+        var subscribers = _config.Apps
+            .Where(a => a.Subscribes.Contains(topic))
+            .Select(a => a.Name)
+            .ToList();
 
-        foreach (var app in _config.Apps.Where(a => a.Subscribes.Contains(topic)))
-        {
-            subscribers++;
+        foreach (var offline in subscribers.Where(name => !IsOnlineCore(name)))
+            WaitingFor(offline).Add(sequence);
 
-            if (!IsOnlineCore(app.Name))
-                WaitingFor(app.Name).Add(sequence);
-        }
-
-        if (oldAccountFields is not null && subscribers > 0)
-            _diffs[sequence] = new PublishedDiff(oldAccountFields, subscribers);
+        if (oldAccountFields is not null && subscribers.Count > 0)
+            _diffs[sequence] = new PublishedDiff(oldAccountFields, subscribers.Count);
     }
 
 

@@ -3,6 +3,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The types are EsbDemo.Transport.*: the providers live in EsbDemo.Transport.Mock, .Kafka and so on. -->
+    <RootNamespace>EsbDemo.Transport</RootNamespace>
     <!-- Part of a demo application, not a library: nothing here is published to NuGet. -->
     <IsPackable>false</IsPackable>
   </PropertyGroup>

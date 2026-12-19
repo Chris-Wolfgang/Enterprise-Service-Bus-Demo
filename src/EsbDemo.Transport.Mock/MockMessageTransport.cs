@@ -152,7 +152,7 @@ public sealed class MockMessageTransport : IMessageTransport
         ArgumentNullException.ThrowIfNull(app);
 
         lock (_gate)
-            return Task.FromResult(_waiting.TryGetValue(app, out var queue) ? (long)queue.Count : 0L);
+            return Task.FromResult(_waiting.TryGetValue(app, out var queue) ? queue.Count : 0L);
     }
 
 
