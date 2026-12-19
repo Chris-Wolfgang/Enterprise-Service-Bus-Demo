@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using EsbDemo.Transport;
+using EsbDemo.Transport.Kafka;
 using EsbDemo.Transport.Mock;
 using EsbDemo.Web.Services;
 using Microsoft.Extensions.Configuration;
@@ -97,7 +98,6 @@ public sealed class BusSettingsTests : IDisposable
     [Theory]
     [InlineData(null, typeof(MockMessageTransport), "Mock")]
     [InlineData("mock", typeof(MockMessageTransport), "Mock")]
-    [InlineData("Kafka", typeof(UnavailableMessageTransport), "Kafka")]
     [InlineData("rabbitmq", typeof(UnavailableMessageTransport), "RabbitMQ")]
     [InlineData("Carrier Pigeon", typeof(UnavailableMessageTransport), "Carrier Pigeon")]
     public async Task The_provider_setting_picks_the_transport(string? provider, Type expected, string name)
@@ -106,6 +106,31 @@ public sealed class BusSettingsTests : IDisposable
 
         Assert.IsType(expected, transport);
         Assert.Equal(name, transport.Name);
+    }
+
+
+
+    [Fact]
+    public async Task Kafka_is_created_with_the_settings_of_the_Kafka_section_and_not_started()
+    {
+        var bus = Configuration
+        (
+            ("Provider", "kafka"),
+            ("Kafka:BootstrapServers", "broker-1:9092,broker-2:9092"),
+            ("Kafka:TopicPrefix", "demo."),
+            ("Kafka:Retention", "02:00:00"),
+            ("Kafka:Settings:security.protocol", "SASL_SSL")
+        );
+
+        await using var transport = BusProviders.Create(bus, new ServiceCollection().AddLogging().BuildServiceProvider());
+
+        var kafka = Assert.IsType<KafkaMessageTransport>(transport);
+        Assert.Equal("Kafka", kafka.Name);
+        Assert.Equal
+        (
+            ("broker-1:9092,broker-2:9092", "demo.", "esbdemo.", TimeSpan.FromHours(2), "SASL_SSL"),
+            (kafka.Options.BootstrapServers, kafka.Options.TopicPrefix, kafka.Options.ConsumerGroupPrefix, kafka.Options.Retention, kafka.Options.Settings["security.protocol"])
+        );
     }
 
 

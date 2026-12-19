@@ -1,4 +1,5 @@
 using EsbDemo.Transport;
+using EsbDemo.Transport.Kafka;
 using EsbDemo.Transport.Mock;
 
 namespace EsbDemo.Web.Services;
@@ -50,7 +51,8 @@ public static class BusProviders
     /// </summary>
     /// <remarks>
     /// A provider the demo does not support yet, or an unknown name, gets a transport that fails to
-    /// start with a message saying so, so the app starts with the unavailable-bus banner.
+    /// start with a message saying so, so the app starts with the unavailable-bus banner. Kafka's
+    /// settings come from the <c>Kafka</c> subsection, bound to <see cref="KafkaTransportOptions"/>.
     /// </remarks>
     /// <param name="bus">The <c>Bus</c> configuration section.</param>
     /// <param name="services">The app's services, for loggers.</param>
@@ -69,7 +71,11 @@ public static class BusProviders
             return new MockMessageTransport();
 
         if (string.Equals(provider, Kafka, StringComparison.OrdinalIgnoreCase))
-            return new UnavailableMessageTransport(Kafka, "Kafka support is not built yet (#376).");
+        {
+            var options = new KafkaTransportOptions();
+            bus.GetSection("Kafka").Bind(options);
+            return new KafkaMessageTransport(options, services.GetService<ILogger<KafkaMessageTransport>>());
+        }
 
         if (string.Equals(provider, RabbitMQ, StringComparison.OrdinalIgnoreCase))
             return new UnavailableMessageTransport(RabbitMQ, "RabbitMQ Streams support is not built yet (#377).");
