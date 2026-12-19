@@ -15,6 +15,11 @@ public sealed class ErpDbContext(DbContextOptions<ErpDbContext> options) : DbCon
 
 
 
+    /// <summary>Gets the orders the ERP has accepted.</summary>
+    public DbSet<ErpOrder> Orders => Set<ErpOrder>();
+
+
+
     /// <summary>
     /// Configures the model and seeds the ERP system's demo customers.
     /// </summary>

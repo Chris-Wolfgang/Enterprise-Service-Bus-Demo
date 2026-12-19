@@ -11,6 +11,8 @@
 
 	<ItemGroup>
 		<Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+		<!-- The ERP crash-and-recover scenario, also run on Kafka by the integration tests. -->
+		<Compile Include="..\Shared\Recovery\*.cs" LinkBase="Shared\Recovery" />
 		<Using Include="EsbDemo.Tests.Shared" />
 	</ItemGroup>
 
