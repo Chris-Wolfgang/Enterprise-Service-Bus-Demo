@@ -274,19 +274,74 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
 
 
+    // A topic created moments ago can answer "no leader yet" for a short while: retry until the
+    // startup timeout before giving up.
     private async Task<Dictionary<TopicPartition, long>> OffsetsAsync(IAdminClient admin, IEnumerable<TopicPartition> partitions, OffsetSpec spec)
     {
-        var result = await admin.ListOffsetsAsync
-        (
-            partitions.Select(tp => new TopicPartitionOffsetSpec { TopicPartition = tp, OffsetSpec = spec }),
-            new ListOffsetsOptions { RequestTimeout = _options.StartupTimeout }
-        ).ConfigureAwait(false);
+        var request = partitions
+            .Select(tp => new TopicPartitionOffsetSpec { TopicPartition = tp, OffsetSpec = spec })
+            .ToList();
+        var deadline = DateTimeOffset.UtcNow + _options.StartupTimeout;
 
-        return result.ResultInfos.ToDictionary
-        (
-            r => r.TopicPartitionOffsetError.TopicPartition,
-            r => r.TopicPartitionOffsetError.Offset.Value
-        );
+        while (true)
+        {
+            try
+            {
+                var result = await admin.ListOffsetsAsync
+                (
+                    request,
+                    new ListOffsetsOptions { RequestTimeout = _options.StartupTimeout }
+                ).ConfigureAwait(false);
+
+                return result.ResultInfos.ToDictionary
+                (
+                    r => r.TopicPartitionOffsetError.TopicPartition,
+                    r => r.TopicPartitionOffsetError.Offset.Value
+                );
+            }
+            catch (ListOffsetsException) when (DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(PollInterval).ConfigureAwait(false);
+            }
+        }
+    }
+
+
+
+    // Waits until every one of the topics has a leader for each partition, so a consumer that
+    // subscribes next finds them. Otherwise it may not look for them again for minutes.
+    private async Task WaitForLeadersAsync(IAdminClient admin, List<string> topics)
+    {
+        var names = TopicCollection.OfTopicNames(topics.Select(TopicName));
+        var deadline = DateTimeOffset.UtcNow + _options.StartupTimeout;
+
+        while (!await HaveLeadersAsync(admin, names).ConfigureAwait(false))
+        {
+            if (DateTimeOffset.UtcNow >= deadline)
+                throw new KafkaException(ErrorCode.LeaderNotAvailable);
+
+            await Task.Delay(PollInterval).ConfigureAwait(false);
+        }
+    }
+
+
+
+    private async Task<bool> HaveLeadersAsync(IAdminClient admin, TopicCollection names)
+    {
+        try
+        {
+            var described = await admin.DescribeTopicsAsync
+            (
+                names,
+                new DescribeTopicsOptions { RequestTimeout = _options.StartupTimeout }
+            ).ConfigureAwait(false);
+
+            return described.TopicDescriptions.TrueForAll(d => d.Partitions.Count > 0 && d.Partitions.TrueForAll(p => p.Leader is not null));
+        }
+        catch (DescribeTopicsException)
+        {
+            return false;
+        }
     }
 
 
@@ -346,6 +401,8 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
         {
             // Created by an earlier run: the broker keeps topics, and their messages, across restarts.
         }
+
+        await WaitForLeadersAsync(admin, missing).ConfigureAwait(false);
 
         lock (_gate)
             _knownTopics.UnionWith(missing);
