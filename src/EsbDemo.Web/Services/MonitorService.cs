@@ -2,6 +2,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using EsbDemo.Core.Config;
 using EsbDemo.Core.Services;
+using EsbDemo.Transport;
+using EsbDemo.Transport.Mock;
 using EsbDemo.Web.Connectors;
 using EsbDemo.Web.Models;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,14 +11,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace EsbDemo.Web.Services;
 
 /// <summary>
-/// The mock in-memory bus: routes published messages to subscribing apps, simulates apps going
-/// offline, and keeps the message log and account tracking that the UI displays.
+/// The bus: publishes messages through an <see cref="IMessageTransport"/>, takes apps offline and
+/// back online, runs each app's connector handler when the transport delivers a message to it, and
+/// keeps the message log and account tracking that the UI displays.
 /// </summary>
 /// <remarks>
 /// The service is a singleton shared by every circuit and is safe to call from any thread.
 /// <see cref="GetEntries"/> and <see cref="GetAccounts"/> return snapshots. Connector handlers run
 /// after the bus lock is released, and a handler, auto-response or timeout task that faults is
-/// logged rather than lost.
+/// logged rather than lost. Every published message is stamped with a bus-wide sequence number.
 /// </remarks>
 public sealed partial class MonitorService
 {
@@ -31,6 +34,7 @@ public sealed partial class MonitorService
 
 
     private readonly ConfigService _config;
+    private readonly IMessageTransport _transport;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<MonitorService> _logger;
 
@@ -47,7 +51,24 @@ public sealed partial class MonitorService
 
     private readonly List<MonitorEntry> _entries = new();
     private readonly Dictionary<string, bool> _onlineStatus = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Queue<QueuedMessage>> _queued = new(StringComparer.OrdinalIgnoreCase);
+
+    // The sequence numbers of the messages published while each app was offline and not delivered
+    // to it yet: the queued count the UI shows, and how a delivery is recognised as a queued one.
+    private readonly Dictionary<string, HashSet<long>> _waiting = new(StringComparer.OrdinalIgnoreCase);
+
+    // For a message whose receivers show an old-to-new diff, the account's fields as they were when
+    // it was published, kept until every subscriber has received it.
+    private readonly Dictionary<long, PublishedDiff> _diffs = new();
+
+    // The last sequence number stamped, and the last one before the log was reset: a message from
+    // before the reset that the transport delivers later is dropped.
+    private long _lastSequence;
+    private long _resetSequence;
+
+    // Set while this thread holds _gate and is publishing or bringing an app online. A transport
+    // that delivers on the calling thread (the Mock) re-enters OnMessageReceived, which adds its
+    // handler calls here, so they run, and OnChanged is raised, once, after the lock is released.
+    private List<HandlerCall>? _deliveryBatch;
 
     // Connector handlers — keyed by app name, called when a message is delivered to that app
     private readonly Dictionary<string, Func<string, Dictionary<string, string>, Task>> _handlers
@@ -161,20 +182,6 @@ public sealed partial class MonitorService
 
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MonitorService"/> class that logs faults from
-    /// connector handlers and background tasks, and sets every configured app to its
-    /// <see cref="AppConfig.DefaultOnline"/> status.
-    /// </summary>
-    /// <param name="config">The app and topic configuration, which must already be loaded.</param>
-    /// <param name="logger">Receives faults from connector handlers, auto-responses and timeouts.</param>
-    public MonitorService(ConfigService config, ILogger<MonitorService> logger)
-        : this(config, TimeProvider.System, logger)
-    {
-    }
-
-
-
-    /// <summary>
     /// Initializes a new instance of the <see cref="MonitorService"/> class with the clock that
     /// timestamps entries and drives the auto-response and account-creation delays. Tests pass a
     /// fake clock so those delays don't need real waiting.
@@ -195,12 +202,54 @@ public sealed partial class MonitorService
     /// <param name="timeProvider">The clock to use.</param>
     /// <param name="logger">Receives faults from connector handlers, auto-responses and timeouts.</param>
     internal MonitorService(ConfigService config, TimeProvider timeProvider, ILogger<MonitorService> logger)
+        : this(config, new MockMessageTransport(new ConfigSubscriptions(config)), timeProvider, logger)
     {
+    }
+
+
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MonitorService"/> class that publishes through
+    /// <paramref name="transport"/>, and takes every app whose <see cref="AppConfig.DefaultOnline"/>
+    /// is <see langword="false"/> offline.
+    /// </summary>
+    /// <remarks>
+    /// Call <see cref="StartAsync"/> before publishing, unless the transport is already started.
+    /// </remarks>
+    /// <param name="config">The app and topic configuration, which must already be loaded.</param>
+    /// <param name="transport">The message broker the bus publishes through.</param>
+    /// <param name="timeProvider">The clock to use.</param>
+    /// <param name="logger">Receives faults from connector handlers, auto-responses, timeouts and the transport.</param>
+    /// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+    public MonitorService(
+        ConfigService config,
+        IMessageTransport transport,
+        TimeProvider timeProvider,
+        ILogger<MonitorService> logger
+    )
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _config = config;
+        _transport = transport;
         _timeProvider = timeProvider;
         _logger = logger;
+        _transport.MessageReceived += OnMessageReceived;
         InitializeAppStatus();
     }
+
+
+
+    /// <summary>
+    /// Starts the transport with every configured app's subscriptions.
+    /// </summary>
+    /// <param name="cancellationToken">A token that cancels starting.</param>
+    /// <returns>A task that completes once the transport can publish and deliver.</returns>
+    public Task StartAsync(CancellationToken cancellationToken = default) =>
+        _transport.StartAsync(new ConfigSubscriptions(_config), cancellationToken);
 
 
     /// <summary>
@@ -267,7 +316,7 @@ public sealed partial class MonitorService
     public int GetQueuedCount(string appName)
     {
         lock (_gate)
-            return _queued.TryGetValue(appName, out var q) ? q.Count : 0;
+            return _waiting.TryGetValue(appName, out var waiting) ? waiting.Count : 0;
     }
 
 
@@ -285,17 +334,16 @@ public sealed partial class MonitorService
         {
             _onlineStatus[appName] = online;
 
-            if (online && _queued.TryGetValue(appName, out var queue))
-            {
-                var app = _config.Apps.FirstOrDefault(
-                    a => string.Equals(a.Name, appName, StringComparison.OrdinalIgnoreCase)
-                );
-
-                while (queue.TryDequeue(out var msg))
-                {
-                    FlushQueuedMessage(app, appName, msg, handlerCalls);
-                }
-            }
+            // Resuming delivers the app's waiting messages; a transport that delivers them on this
+            // thread adds their handler calls to this batch.
+            InBatch
+            (
+                handlerCalls,
+                () => online
+                    ? _transport.ResumeAsync(appName, CancellationToken.None)
+                    : _transport.PauseAsync(appName, CancellationToken.None),
+                $"{(online ? "resume" : "pause")} {appName}"
+            );
         }
 
         InvokeHandlers(handlerCalls);
@@ -361,8 +409,12 @@ public sealed partial class MonitorService
             _accountsByCorrelation.Clear();
             _accountsById.Clear();
 
-            foreach (var q in _queued.Values)
-                q.Clear();
+            // Messages still waiting in the transport belong to the old log: drop them when they arrive.
+            _resetSequence = _lastSequence;
+            _diffs.Clear();
+
+            foreach (var waiting in _waiting.Values)
+                waiting.Clear();
         }
 
         NotifyChanged();
@@ -443,13 +495,22 @@ public sealed partial class MonitorService
             ResolveAccountCreated(topic, correlationId, fields);
             UpdateAccountOnUpdated(topic, fields);
 
-            foreach (var app in _config.Apps.Where(a => a.Subscribes.Contains(topic)))
+            var sequence = NextSequence(now);
+            TrackDeliveries(topic, sequence, oldAccountFields);
+
+            var envelope = new MessageEnvelope
             {
-                DeliverToSubscriber(
-                    app, topic, sourceApp, correlationId, fields,
-                    summary, now, isUserInitiated, handlerCalls, oldAccountFields
-                );
-            }
+                Sequence = sequence,
+                Topic = topic,
+                SourceApp = sourceApp,
+                CorrelationId = correlationId,
+                Fields = new Dictionary<string, string>(fields),
+                Timestamp = now,
+                IsUserInitiated = isUserInitiated
+            };
+
+            // Published under the lock, so the transport receives messages in sequence order.
+            InBatch(handlerCalls, () => _transport.PublishAsync(envelope, CancellationToken.None), $"publish {topic}");
         }
 
         InvokeHandlers(handlerCalls);
@@ -660,52 +721,126 @@ public sealed partial class MonitorService
     }
 
 
-    private void DeliverToSubscriber(
-        AppConfig app,
-        string topic,
-        string sourceApp,
-        string? correlationId,
-        Dictionary<string, string> fields,
-        string sendSummary,
-        DateTimeOffset now,
-        bool isUserInitiated,
-        List<HandlerCall> handlerCalls,
-        Dictionary<string, string>? oldAccountFields = null
-    )
+    // Runs a transport call that may deliver messages on this thread with their handler calls
+    // collected in handlerCalls. Caller holds _gate. A fault is logged, as for any background work.
+    private void InBatch(List<HandlerCall> handlerCalls, Func<Task> start, string operation)
     {
-        if (IsOnlineCore(app.Name))
+        var previous = _deliveryBatch;
+        _deliveryBatch = handlerCalls;
+        try
         {
-            Receive(
-                app, app.Name, topic, sourceApp, correlationId, fields, sendSummary,
-                now, isUserInitiated, oldAccountFields, isQueued: false, handlerCalls
-            );
+            Observe(start, operation);
         }
-        else
+        finally
         {
-            if (!_queued.ContainsKey(app.Name))
-                _queued[app.Name] = new Queue<QueuedMessage>();
-
-            _queued[app.Name].Enqueue(new QueuedMessage
-            {
-                Topic = topic,
-                SourceApp = sourceApp,
-                CorrelationId = correlationId,
-                Fields = new Dictionary<string, string>(fields),
-                IsUserInitiated = isUserInitiated,
-                Timestamp = now,
-                OldAccountFields = oldAccountFields is null ? null : new Dictionary<string, string>(oldAccountFields)
-            });
+            _deliveryBatch = previous;
         }
     }
 
 
-    private void FlushQueuedMessage(AppConfig? app, string appName, QueuedMessage msg, List<HandlerCall> handlerCalls)
+
+    // The transport delivered a message to one subscribing app.
+    private void OnMessageReceived(object? sender, MessageReceivedEventArgs e)
     {
+        // Delivered on the thread that is publishing or resuming under the lock: join its batch.
+        if (_gate.IsHeldByCurrentThread && _deliveryBatch is { } batch)
+        {
+            ReceiveEnvelope(e.App, e.Envelope, batch);
+            return;
+        }
+
+        var handlerCalls = new List<HandlerCall>();
+        bool logged;
+
+        lock (_gate)
+            logged = ReceiveEnvelope(e.App, e.Envelope, handlerCalls);
+
+        if (!logged)
+            return;
+
+        InvokeHandlers(handlerCalls);
+        NotifyChanged();
+    }
+
+
+
+    // Caller holds _gate. Returns false for a message published before the log was reset.
+    private bool ReceiveEnvelope(string appName, MessageEnvelope envelope, List<HandlerCall> handlerCalls)
+    {
+        if (envelope.Sequence <= _resetSequence)
+            return false;
+
+        var isQueued = _waiting.TryGetValue(appName, out var waiting) && waiting.Remove(envelope.Sequence);
+        var app = _config.Apps.FirstOrDefault(a => string.Equals(a.Name, appName, StringComparison.OrdinalIgnoreCase));
+
         Receive(
-            app, appName, msg.Topic, msg.SourceApp, msg.CorrelationId, msg.Fields, sendSummary: null,
-            msg.Timestamp, msg.IsUserInitiated, msg.OldAccountFields, isQueued: true, handlerCalls
+            app, appName, envelope.Topic, envelope.SourceApp, envelope.CorrelationId,
+            new Dictionary<string, string>(envelope.Fields), envelope.Timestamp, envelope.IsUserInitiated,
+            TakeDiff(envelope.Sequence), isQueued, handlerCalls
         );
+
+        return true;
     }
+
+
+
+    // Caller holds _gate. Notes which subscribers are offline, so their deliveries count as queued,
+    // and keeps the old-to-new diff until every subscriber has received the message.
+    private void TrackDeliveries(string topic, long sequence, Dictionary<string, string>? oldAccountFields)
+    {
+        var subscribers = 0;
+
+        foreach (var app in _config.Apps.Where(a => a.Subscribes.Contains(topic)))
+        {
+            subscribers++;
+
+            if (!IsOnlineCore(app.Name))
+                WaitingFor(app.Name).Add(sequence);
+        }
+
+        if (oldAccountFields is not null && subscribers > 0)
+            _diffs[sequence] = new PublishedDiff(oldAccountFields, subscribers);
+    }
+
+
+
+    // Caller holds _gate. The account's fields before the message, for one more of its receivers.
+    private Dictionary<string, string>? TakeDiff(long sequence)
+    {
+        if (!_diffs.TryGetValue(sequence, out var diff))
+            return null;
+
+        if (diff.Remaining <= 1)
+            _diffs.Remove(sequence);
+        else
+            _diffs[sequence] = diff with { Remaining = diff.Remaining - 1 };
+
+        return diff.OldFields;
+    }
+
+
+
+    // Caller holds _gate. Increasing across every topic, and seeded from the clock so the numbers
+    // keep increasing across restarts against a broker that kept the earlier messages.
+    private long NextSequence(DateTimeOffset now)
+    {
+        _lastSequence = Math.Max(_lastSequence + 1, now.ToUnixTimeMilliseconds() * 1000);
+        return _lastSequence;
+    }
+
+
+
+    private HashSet<long> WaitingFor(string appName)
+    {
+        if (!_waiting.TryGetValue(appName, out var waiting))
+        {
+            waiting = new HashSet<long>();
+            _waiting[appName] = waiting;
+        }
+
+        return waiting;
+    }
+
 
 
     // Caller holds _gate. The one place that logs a delivery and decides its side effects, so a
@@ -719,7 +854,6 @@ public sealed partial class MonitorService
         string sourceApp,
         string? correlationId,
         Dictionary<string, string> fields,
-        string? sendSummary,
         DateTimeOffset timestamp,
         bool isUserInitiated,
         Dictionary<string, string>? oldAccountFields,
@@ -739,7 +873,7 @@ public sealed partial class MonitorService
                 CorrelationId = correlationId,
                 Summary = isSelfOrigin
                     ? "Self-originated — no action taken"
-                    : BuildReceiverSummary(appName, topic, fields, oldAccountFields) ?? sendSummary ?? BuildSummary(fields),
+                    : BuildReceiverSummary(appName, topic, fields, oldAccountFields) ?? BuildSummary(fields),
                 CssClass = isSelfOrigin ? "topic-self" : _config.GetTopicCssClass(topic),
                 IsQueued = isQueued
             }
@@ -962,7 +1096,9 @@ public sealed partial class MonitorService
         foreach (var app in _config.Apps)
         {
             _onlineStatus[app.Name] = app.DefaultOnline;
-            _queued[app.Name] = new Queue<QueuedMessage>();
+
+            if (!app.DefaultOnline)
+                Observe(() => _transport.PauseAsync(app.Name, CancellationToken.None), $"pause {app.Name}");
         }
     }
 
@@ -1080,6 +1216,10 @@ public sealed partial class MonitorService
 
     private static string BuildSummary(Dictionary<string, string> fields) =>
         string.Join(", ", fields.Select(kv => $"{kv.Key}: {kv.Value}"));
+
+
+
+    private readonly record struct PublishedDiff(Dictionary<string, string> OldFields, int Remaining);
 
 
 

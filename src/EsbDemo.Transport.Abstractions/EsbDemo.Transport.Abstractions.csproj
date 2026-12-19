@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Part of a demo application, not a library: nothing here is published to NuGet. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+</Project>

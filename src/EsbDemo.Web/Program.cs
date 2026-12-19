@@ -1,3 +1,5 @@
+using EsbDemo.Transport;
+using EsbDemo.Transport.Mock;
 using EsbDemo.Web.Components;
 using EsbDemo.Web.Connectors;
 using EsbDemo.Web.Data.Crm;
@@ -16,6 +18,7 @@ builder.Services
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ConfigService>();
+builder.Services.AddSingleton<IMessageTransport>(_ => new MockMessageTransport());
 builder.Services.AddSingleton<MonitorService>();
 builder.Services.AddSingleton<CrmConnector>();
 builder.Services.AddSingleton<ErpConnector>();
@@ -42,6 +45,9 @@ catch (InvalidOperationException ex)
     await Console.Error.WriteLineAsync($"Configuration error: {ex.Message}").ConfigureAwait(false);
     return 1;
 }
+
+// Start the transport with every app's subscriptions before anything publishes.
+await app.Services.GetRequiredService<MonitorService>().StartAsync().ConfigureAwait(false);
 
 var scope = app.Services.CreateAsyncScope();
 await using (scope.ConfigureAwait(false))
