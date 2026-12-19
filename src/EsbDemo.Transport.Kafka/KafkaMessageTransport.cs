@@ -34,6 +34,7 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
     private readonly Dictionary<string, AppConsumer> _consumers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pausedBeforeStart = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _knownTopics = new(StringComparer.Ordinal);
+    private readonly HashSet<Task> _publishing = [];
     private IAdminClient? _admin;
     private IProducer<string?, string>? _producer;
     private bool _stopped;
@@ -127,20 +128,20 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
             known = _knownTopics.Contains(envelope.Topic);
         }
 
-        if (!known)
-            await EnsureTopicsAsync([envelope.Topic], cancellationToken).ConfigureAwait(false);
+        // Tracked until the broker has the message, so a replay that starts meanwhile waits for it.
+        var publish = ProduceAsync(producer, envelope, known, cancellationToken);
+        lock (_gate)
+            _publishing.Add(publish);
 
-        await producer.ProduceAsync
-        (
-            TopicName(envelope.Topic),
-            new Message<string?, string>
-            {
-                Key = envelope.CorrelationId,
-                Value = EnvelopeJson.Serialize(envelope),
-                Timestamp = new Timestamp(envelope.Timestamp)
-            },
-            cancellationToken
-        ).ConfigureAwait(false);
+        try
+        {
+            await publish.ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+                _publishing.Remove(publish);
+        }
     }
 
 
@@ -230,9 +231,11 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
     /// <inheritdoc/>
     /// <remarks>
-    /// A replay reads the app's topics from the oldest retained message up to their end offsets at the
-    /// start of the call, with a consumer of its own, and delivers what it read in sequence order.
-    /// The app's consumer group then moves to those end offsets, so nothing replayed waits for it.
+    /// A replay first waits for the publishes already under way, as a message counts as published
+    /// once <see cref="PublishAsync"/> is called but reaches the broker only later. It then reads the
+    /// app's topics from the oldest retained message up to their end offsets, with a consumer of its
+    /// own, and delivers what it read in sequence order. The app's consumer group then moves to
+    /// those end offsets, so nothing replayed waits for it.
     /// </remarks>
     public async Task<int> ReplayAsync(string app, long fromSequence, CancellationToken cancellationToken)
     {
@@ -240,6 +243,7 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
         AppConsumer? consumer;
         IAdminClient? admin;
+        Task[] publishing;
         lock (_gate)
         {
             if (_producer is null || _stopped)
@@ -247,10 +251,16 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
             _consumers.TryGetValue(app, out consumer);
             admin = _admin;
+            publishing = [.. _publishing];
         }
 
         if (consumer is null || admin is null)
             return 0;
+
+        // Every message published before the call is in the broker before its end offsets are read.
+        // A publish that failed never reached the broker, and its caller has the error.
+        var settled = publishing.Select(p => p.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default));
+        await Task.WhenAll(settled).WaitAsync(cancellationToken).ConfigureAwait(false);
 
         var ends = await EndOffsetsAsync(admin, consumer.Partitions).ConfigureAwait(false);
         var envelopes = await Task.Run(() => ReadUpTo(ends, cancellationToken), cancellationToken).ConfigureAwait(false);
@@ -313,6 +323,26 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
 
     private string TopicName(string topic) => _options.TopicPrefix + topic;
+
+
+
+    private async Task ProduceAsync(IProducer<string?, string> producer, MessageEnvelope envelope, bool known, CancellationToken cancellationToken)
+    {
+        if (!known)
+            await EnsureTopicsAsync([envelope.Topic], cancellationToken).ConfigureAwait(false);
+
+        await producer.ProduceAsync
+        (
+            TopicName(envelope.Topic),
+            new Message<string?, string>
+            {
+                Key = envelope.CorrelationId,
+                Value = EnvelopeJson.Serialize(envelope),
+                Timestamp = new Timestamp(envelope.Timestamp)
+            },
+            cancellationToken
+        ).ConfigureAwait(false);
+    }
 
 
 
