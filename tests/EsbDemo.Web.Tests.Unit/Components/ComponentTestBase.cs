@@ -67,6 +67,8 @@ public abstract class ComponentTestBase : BunitContext, IAsyncLifetime
         Services.AddSingleton<ECommerceConnector>();
         Services.AddSingleton<CustomerPortalConnector>();
         Services.AddSingleton<DataWarehouseConnector>();
+        Services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
+        Services.AddSingleton<ErpRecoveryService>();
         JSInterop.Mode = JSRuntimeMode.Loose;
 
         using (var scope = Services.CreateScope())

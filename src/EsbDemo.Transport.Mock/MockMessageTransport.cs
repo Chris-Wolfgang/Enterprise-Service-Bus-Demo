@@ -20,6 +20,9 @@ public sealed class MockMessageTransport : IMessageTransport
     private readonly Lock _gate = new();
     private readonly HashSet<string> _paused = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Queue<MessageEnvelope>> _waiting = new(StringComparer.OrdinalIgnoreCase);
+
+    // Every message published, in publish order, so a replay can deliver them again.
+    private readonly List<MessageEnvelope> _log = [];
     private IReadOnlyCollection<TransportSubscription>? _subscriptions;
     private bool _stopped;
 
@@ -89,6 +92,8 @@ public sealed class MockMessageTransport : IMessageTransport
             if (_subscriptions is null || _stopped)
                 throw new InvalidOperationException("The Mock transport is not started.");
 
+            _log.Add(CopyOf(envelope));
+
             foreach (var subscription in _subscriptions)
             {
                 if (!subscription.Topics.Contains(envelope.Topic, StringComparer.Ordinal))
@@ -153,6 +158,42 @@ public sealed class MockMessageTransport : IMessageTransport
 
         lock (_gate)
             return Task.FromResult(_waiting.TryGetValue(app, out var queue) ? queue.Count : 0L);
+    }
+
+
+
+    /// <inheritdoc/>
+    public Task<int> ReplayAsync(string app, long fromSequence, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        List<MessageReceivedEventArgs> deliveries;
+
+        lock (_gate)
+        {
+            if (_subscriptions is null || _stopped)
+                throw new InvalidOperationException("The Mock transport is not started.");
+
+            var topics = _subscriptions
+                .Where(s => string.Equals(s.App, app, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(s => s.Topics)
+                .ToHashSet(StringComparer.Ordinal);
+
+            deliveries = _log
+                .Where(e => e.Sequence >= fromSequence && topics.Contains(e.Topic))
+                .OrderBy(e => e.Sequence)
+                .Select(e => new MessageReceivedEventArgs(app, CopyOf(e), isReplay: true))
+                .ToList();
+
+            // Everything published before the replay now counts as received, as a broker moves the
+            // app's position past it: nothing replayed waits for the app to resume as well.
+            if (_waiting.TryGetValue(app, out var queue))
+                queue.Clear();
+        }
+
+        Raise(deliveries);
+        return Task.FromResult(deliveries.Count);
     }
 
 

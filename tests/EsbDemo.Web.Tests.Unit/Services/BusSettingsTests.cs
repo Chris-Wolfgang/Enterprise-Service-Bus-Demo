@@ -145,6 +145,7 @@ public sealed class BusSettingsTests : IDisposable
 
         var start = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.StartAsync([], CancellationToken.None));
         await Assert.ThrowsAsync<InvalidOperationException>(() => sut.PublishAsync(new MessageEnvelope { Sequence = 1, Topic = "t", SourceApp = "a", Fields = new Dictionary<string, string>() }, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ReplayAsync("CRM", 1, CancellationToken.None));
         await sut.PauseAsync("CRM", CancellationToken.None);
         await sut.ResumeAsync("CRM", CancellationToken.None);
         await sut.StopAsync(CancellationToken.None);

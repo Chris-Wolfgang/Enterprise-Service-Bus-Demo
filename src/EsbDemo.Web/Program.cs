@@ -27,6 +27,7 @@ builder.Services.AddSingleton<ErpConnector>();
 builder.Services.AddSingleton<DataWarehouseConnector>();
 builder.Services.AddSingleton<ECommerceConnector>();
 builder.Services.AddSingleton<CustomerPortalConnector>();
+builder.Services.AddSingleton<ErpRecoveryService>();
 
 builder.Services.AddDbContextFactory<CrmDbContext>(o => o.UseInMemoryDatabase("CRM"));
 builder.Services.AddDbContextFactory<ErpDbContext>(o => o.UseInMemoryDatabase("ERP"));
@@ -89,6 +90,9 @@ _ = app.Services.GetRequiredService<ErpConnector>();
 _ = app.Services.GetRequiredService<DataWarehouseConnector>();
 _ = app.Services.GetRequiredService<ECommerceConnector>();
 _ = app.Services.GetRequiredService<CustomerPortalConnector>();
+
+// Back up the ERP now and every Erp:SnapshotInterval, for the crash-and-recover demo.
+await app.Services.GetRequiredService<ErpRecoveryService>().StartAsync().ConfigureAwait(false);
 
 if (!app.Environment.IsDevelopment())
 {
