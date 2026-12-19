@@ -53,7 +53,7 @@ public sealed class MonitorServiceTransportTests
         sut.RegisterHandler("ERP", (_, _) => { handled++; return Task.CompletedTask; });
         await transport.PauseAsync("ERP", CancellationToken.None);
         sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001")));
-        sut.SetBus("Mock");
+        sut.ResetLog();
         var raised = 0;
         sut.OnChanged += (_, _) => raised++;
 
