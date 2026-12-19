@@ -156,6 +156,104 @@ public sealed class KafkaMessageTransportTests
 
 
 
+    [Fact]
+    public async Task An_app_paused_before_the_start_keeps_the_messages_already_waiting_in_the_broker_until_it_resumes()
+    {
+        var options = _broker.NewOptions();
+        await using (var earlier = new KafkaMessageTransport(options))
+        {
+            await earlier.PauseAsync("CRM", CancellationToken.None);
+            await earlier.StartAsync([new TransportSubscription("CRM", ["account.update"])], CancellationToken.None);
+            await earlier.PublishAsync(Envelope(1, "account.update"), CancellationToken.None);
+            await earlier.PublishAsync(Envelope(2, "account.update"), CancellationToken.None);
+        }
+
+        await using var sut = new KafkaMessageTransport(options);
+        var received = new List<(string App, long Sequence)>();
+        sut.MessageReceived += (_, e) => { lock (received) received.Add((e.App, e.Envelope.Sequence)); };
+        await sut.PauseAsync("CRM", CancellationToken.None);
+        await sut.StartAsync
+        (
+            [new TransportSubscription("CRM", ["account.update"]), new TransportSubscription("ERP", ["account.update"])],
+            CancellationToken.None
+        );
+
+        await WaitUntilAsync(() => { lock (received) return received.Count == 2; });
+        Assert.Equal(2, await sut.GetBacklogAsync("CRM", CancellationToken.None));
+        await sut.ResumeAsync("CRM", CancellationToken.None);
+        await WaitUntilAsync(() => { lock (received) return received.Count == 4; });
+
+        Assert.Equal([("ERP", 1L), ("ERP", 2L), ("CRM", 1L), ("CRM", 2L)], received);
+    }
+
+
+
+    [Fact]
+    public async Task The_transport_is_named_Kafka()
+    {
+        await using var sut = new KafkaMessageTransport(_broker.NewOptions());
+
+        Assert.Equal("Kafka", sut.Name);
+    }
+
+
+
+    [Fact]
+    public async Task A_cancelled_publish_to_a_new_topic_throws_and_creates_no_topic()
+    {
+        var options = _broker.NewOptions();
+        await using var sut = new KafkaMessageTransport(options);
+        await sut.StartAsync([new TransportSubscription("CRM", ["account.update"])], CancellationToken.None);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.PublishAsync(Envelope(1, "invoice.sent"), cancelled.Token));
+
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = options.BootstrapServers }).Build();
+        var missing = await Assert.ThrowsAsync<DescribeTopicsException>(() => admin.DescribeTopicsAsync(TopicCollection.OfTopicNames([options.TopicPrefix + "invoice.sent"])));
+        Assert.Equal(ErrorCode.UnknownTopicOrPart, Assert.Single(missing.Results.TopicDescriptions).Error.Code);
+    }
+
+
+
+    [Fact]
+    public async Task A_consumer_whose_topic_is_deleted_from_the_broker_logs_the_fault()
+    {
+        var options = OptionsThatNeverRecreateTopics();
+        var logger = new FakeLogger<KafkaMessageTransport>();
+        await using var sut = new KafkaMessageTransport(options, logger);
+        await sut.StartAsync([new TransportSubscription("CRM", ["account.update"])], CancellationToken.None);
+
+        await DeleteTopicAsync(options, "account.update");
+        await WaitUntilAsync(() => logger.Collector.GetSnapshot().Any(r => r.Level == LogLevel.Error));
+
+        var fault = Assert.Single(logger.Collector.GetSnapshot(), r => r.Level == LogLevel.Error);
+        Assert.Equal("The Kafka consumer for CRM failed", fault.Message);
+        Assert.IsType<ConsumeException>(fault.Exception);
+    }
+
+
+
+    // A transport whose clients never create a topic by asking for it, and look at the broker's
+    // topics every half second, so a deleted topic stays deleted and its consumer notices at once.
+    private KafkaTransportOptions OptionsThatNeverRecreateTopics()
+    {
+        var options = _broker.NewOptions();
+        options.Settings["allow.auto.create.topics"] = "false";
+        options.Settings["topic.metadata.refresh.interval.ms"] = "500";
+        return options;
+    }
+
+
+
+    private static async Task DeleteTopicAsync(KafkaTransportOptions options, string topic)
+    {
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = options.BootstrapServers }).Build();
+        await admin.DeleteTopicsAsync([options.TopicPrefix + topic]);
+    }
+
+
+
     private static MessageEnvelope Envelope(long sequence, string topic) =>
         new()
         {
