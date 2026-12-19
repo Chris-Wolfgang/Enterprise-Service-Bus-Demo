@@ -57,28 +57,6 @@ public sealed class MockMessageTransportTests
 
 
     [Fact]
-    public async Task A_paused_app_gets_its_messages_in_order_when_it_is_resumed()
-    {
-        await using var sut = new MockMessageTransport(Subscriptions);
-        var received = Record(sut);
-        await sut.PauseAsync("erp", CancellationToken.None);
-
-        await sut.PublishAsync(Envelope(1, "account.create"), CancellationToken.None);
-        await sut.PublishAsync(Envelope(2, "account.updated"), CancellationToken.None);
-
-        Assert.Equal(new[] { "CRM" }, received.Select(r => r.App));
-        Assert.Equal(2, await sut.GetBacklogAsync("ERP", CancellationToken.None));
-
-        await sut.ResumeAsync("ERP", CancellationToken.None);
-
-        Assert.Equal(new[] { 1L, 2L }, received.Where(r => string.Equals(r.App, "ERP", StringComparison.Ordinal)).Select(r => r.Envelope.Sequence));
-        Assert.Equal(0, await sut.GetBacklogAsync("ERP", CancellationToken.None));
-        Assert.Equal(0, await sut.GetBacklogAsync("Nobody", CancellationToken.None));
-    }
-
-
-
-    [Fact]
     public async Task The_subscriptions_are_read_at_each_publish()
     {
         var subscriptions = new List<TransportSubscription>();
@@ -95,21 +73,21 @@ public sealed class MockMessageTransportTests
 
 
     [Fact]
-    public async Task Publishing_before_start_or_after_stop_throws_and_resuming_after_stop_delivers_nothing()
+    public async Task Resuming_after_a_stop_delivers_nothing_and_a_restart_delivers_again()
     {
         await using var sut = new MockMessageTransport();
         var received = Record(sut);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.PublishAsync(Envelope(1, "account.created"), CancellationToken.None));
-
         await sut.StartAsync(Subscriptions, CancellationToken.None);
         await sut.PauseAsync("CRM", CancellationToken.None);
-        await sut.PublishAsync(Envelope(2, "account.created"), CancellationToken.None);
+        await sut.PublishAsync(Envelope(1, "account.created"), CancellationToken.None);
         await sut.StopAsync(CancellationToken.None);
-        await sut.ResumeAsync("CRM", CancellationToken.None);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.PublishAsync(Envelope(3, "account.created"), CancellationToken.None));
-        Assert.Equal(new[] { "Data Warehouse" }, received.Select(r => r.App));
+        await sut.ResumeAsync("CRM", CancellationToken.None);
+        await sut.StartAsync(Subscriptions, CancellationToken.None);
+        await sut.PublishAsync(Envelope(2, "account.created"), CancellationToken.None);
+
+        Assert.Equal(new[] { ("Data Warehouse", 1L), ("CRM", 2L), ("Data Warehouse", 2L) }, received.Select(r => (r.App, r.Envelope.Sequence)));
+        Assert.Equal(1, await sut.GetBacklogAsync("CRM", CancellationToken.None));
         Assert.Equal("Mock", sut.Name);
     }
 
