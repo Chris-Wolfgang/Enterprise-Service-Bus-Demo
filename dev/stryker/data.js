@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797144798212,
+  "lastUpdate": 1797748683071,
   "repoUrl": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo",
   "entries": {
     "Mutation score": [
@@ -258,6 +258,38 @@ window.BENCHMARK_DATA = {
           {
             "name": "Mutation score (tests/EsbDemo.Web.Tests.Unit (defaults))",
             "value": 64.81,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Chris Wolfgang",
+            "username": "Chris-Wolfgang",
+            "email": "210299580+Chris-Wolfgang@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "f3811148b6528920dda9213eb2ab8db45f4be1ee",
+          "message": "docs(release): document LICENSE, notices and the SBOM in each app release (#330) (#370)\n\nRELEASE-WORKFLOW-SETUP.md and REPRODUCIBLE-BUILD.md now describe what\nrelease.yaml ships since the previous commit in this stack: LICENSE and\nTHIRD-PARTY-NOTICES.md inside every app zip, a CycloneDX SBOM per zip as\na release asset (attested, listed in SHA256SUMS.txt for download\nintegrity, not part of a rebuild comparison), and the two extra rebuild\ncommands a verifier runs so the rebuilt tree matches the shipped one.\n\nAdds a changelog fragment for the release-contents change.\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+          "timestamp": "2026-12-18T23:21:37Z",
+          "url": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/commit/f3811148b6528920dda9213eb2ab8db45f4be1ee"
+        },
+        "date": 1797748680494,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "Mutation score (tests/EsbDemo.Core.Tests.Unit)",
+            "value": 100,
+            "unit": "%"
+          },
+          {
+            "name": "Mutation score (tests/EsbDemo.Web.Tests.Unit)",
+            "value": 68.09,
             "unit": "%"
           }
         ]
