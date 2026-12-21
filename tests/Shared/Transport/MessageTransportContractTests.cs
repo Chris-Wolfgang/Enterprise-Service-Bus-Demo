@@ -29,6 +29,7 @@ public abstract class MessageTransportContractTests
 
 
 
+    /// <summary>Sets how long the tests wait for the provider's deliveries.</summary>
     /// <param name="deliveryTimeout">How long a test waits for an expected delivery.</param>
     /// <param name="quietPeriod">
     /// How long a test waits before it concludes that no further message will arrive: zero for a
