@@ -267,13 +267,13 @@ public sealed class KafkaMessageTransportTests
     public async Task A_replay_for_an_app_whose_topics_hold_no_messages_delivers_nothing()
     {
         await using var sut = new KafkaMessageTransport(_broker.NewOptions());
-        var replayed = 0;
-        sut.MessageReceived += (_, e) => { if (e.IsReplay) Interlocked.Increment(ref replayed); };
+        var replayed = new StrongBox<int>();
+        sut.MessageReceived += (_, e) => { if (e.IsReplay) Interlocked.Increment(ref replayed.Value); };
         await sut.StartAsync([new TransportSubscription("ERP", ["account.create", "order.place"])], CancellationToken.None);
 
         Assert.Equal(0, await sut.ReplayAsync("ERP", 1, CancellationToken.None));
 
-        Assert.Equal(0, Volatile.Read(ref replayed));
+        Assert.Equal(0, Volatile.Read(ref replayed.Value));
         Assert.Equal(0, await sut.GetBacklogAsync("ERP", CancellationToken.None));
     }
 

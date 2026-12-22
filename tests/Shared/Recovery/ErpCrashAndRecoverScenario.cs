@@ -1,11 +1,9 @@
-using EsbDemo.Tests.Shared;
 using EsbDemo.Transport;
 using EsbDemo.Web.Connectors;
 using EsbDemo.Web.Data.Erp;
 using EsbDemo.Web.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -25,6 +23,7 @@ public abstract class ErpCrashAndRecoverScenario
 
 
 
+    /// <summary>Sets how long the scenario waits for the bus and the ERP.</summary>
     /// <param name="timeout">How long to wait for the bus to deliver and the ERP to answer.</param>
     protected ErpCrashAndRecoverScenario(TimeSpan timeout)
     {
@@ -101,7 +100,15 @@ public abstract class ErpCrashAndRecoverScenario
     private async Task<string> AnswerAsync(Demo demo, string replyTopic, string correlationId)
     {
         string? number = null;
-        await PumpUntilAsync(demo, () => (number = demo.LastReply(replyTopic, correlationId)) is not null);
+        await PumpUntilAsync
+        (
+            demo,
+            () =>
+            {
+                number = demo.LastReply(replyTopic, correlationId);
+                return number is not null;
+            }
+        );
         return number!;
     }
 

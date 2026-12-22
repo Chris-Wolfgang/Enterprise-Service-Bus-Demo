@@ -96,7 +96,7 @@ public sealed class ErpRecoveryServiceTests
     [Fact]
     public void A_check_matches_only_when_the_replayed_request_got_the_same_number()
     {
-        var lost = new LostReply("account.created", "CustomerId", "c-1", "CUST0007", 2, 1);
+        var lost = new LostReply("account.created", "CustomerId", "c-1", "CUST0007", 1);
 
         Assert.True(new RecoveryCheck(lost, "cust0007").IsMatch);
         Assert.False(new RecoveryCheck(lost, "CUST0008").IsMatch);

@@ -1186,6 +1186,7 @@ public sealed partial class MonitorService
     // faulted task, and the awaited task is always one this method started.
     // Caller holds _gate. Runs work after the app's chain so far, and after delay if one is given.
     // A failure is logged by Observe and does not stop the work queued behind it.
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "The chain awaits the tasks MonitorService itself queued for the app, and the app has no JoinableTaskFactory to deadlock.")]
     private void Chain(string appName, Task? delay, Func<Task> work, string operation)
     {
         var previous = _appChains.GetValueOrDefault(appName, Task.CompletedTask);
@@ -1196,6 +1197,7 @@ public sealed partial class MonitorService
 
 
 
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "The chain awaits the tasks MonitorService itself queued for the app, and the app has no JoinableTaskFactory to deadlock.")]
     private static async Task RunChainedAsync(Task previous, Task? delay, Func<Task> work)
     {
         if (delay is not null)

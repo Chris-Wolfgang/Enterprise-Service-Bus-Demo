@@ -70,7 +70,15 @@ public sealed class ErpRecoveryService : IDisposable
         _erp = erp;
         _timeProvider = timeProvider;
         SnapshotInterval = configuration.GetValue(IntervalKey, TimeSpan.FromMinutes(15));
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(SnapshotInterval, TimeSpan.Zero);
+        if (SnapshotInterval <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException
+            (
+                nameof(configuration),
+                SnapshotInterval,
+                $"{IntervalKey} must be positive."
+            );
+        }
     }
 
 
@@ -107,8 +115,14 @@ public sealed class ErpRecoveryService : IDisposable
     public async Task StartAsync()
     {
         await TakeSnapshotAsync().ConfigureAwait(false);
-        _timer ??= _timeProvider.CreateTimer(_ => _ = TakeSnapshotAsync(), state: null, SnapshotInterval, SnapshotInterval);
+        _timer ??= _timeProvider.CreateTimer(_ => StartScheduledSnapshot(), state: null, SnapshotInterval, SnapshotInterval);
     }
+
+
+
+    // The timer's callback: starts a backup and does not wait for it. A scheduled backup that fails is
+    // dropped, and the next tick takes a new one.
+    private void StartScheduledSnapshot() => _ = TakeSnapshotAsync();
 
 
 
@@ -272,7 +286,7 @@ public sealed class ErpRecoveryService : IDisposable
             );
 
             if (request is not null)
-                yield return new LostReply(kind.Reply, kind.Field, reply.CorrelationId!, number, reply.Sequence, request.Sequence);
+                yield return new LostReply(kind.Reply, kind.Field, reply.CorrelationId!, number, request.Sequence);
         }
     }
 
