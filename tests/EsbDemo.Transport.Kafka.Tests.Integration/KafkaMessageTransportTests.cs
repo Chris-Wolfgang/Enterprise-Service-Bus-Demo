@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using Microsoft.Extensions.Logging;
@@ -141,8 +142,8 @@ public sealed class KafkaMessageTransportTests
     {
         var options = _broker.NewOptions();
         await using var sut = new KafkaMessageTransport(options);
-        var received = 0;
-        sut.MessageReceived += (_, _) => Interlocked.Increment(ref received);
+        var received = new StrongBox<int>();
+        sut.MessageReceived += (_, _) => Interlocked.Increment(ref received.Value);
         await sut.StartAsync([new TransportSubscription("CRM", ["account.update"])], CancellationToken.None);
 
         await sut.PublishAsync(Envelope(1, "invoice.sent"), CancellationToken.None);
@@ -151,7 +152,7 @@ public sealed class KafkaMessageTransportTests
         using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = options.BootstrapServers }).Build();
         var described = await admin.DescribeTopicsAsync(TopicCollection.OfTopicNames([options.TopicPrefix + "invoice.sent"]));
         Assert.Equal(ErrorCode.NoError, Assert.Single(described.TopicDescriptions).Error.Code);
-        Assert.Equal(0, Volatile.Read(ref received));
+        Assert.Equal(0, Volatile.Read(ref received.Value));
     }
 
 

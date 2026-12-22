@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using Microsoft.Extensions.Logging;
@@ -498,6 +499,7 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
 
 
+        [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "_loop is the consume loop this consumer started itself, and the app has no JoinableTaskFactory to deadlock.")]
         public async Task StopAsync()
         {
             await _stop.CancelAsync().ConfigureAwait(false);
