@@ -38,6 +38,12 @@ env:
   # (compiler-generated async state machines), and the gate reads only the
   # line-coverage column that ReportGenerator puts at end-of-row.
   CODECOV_TEST_MINIMUM: 100
+  # src assemblies covered only by *.Tests.Integration.* projects (they need a
+  # real broker in Docker). Stages 2 and 3 skip integration projects, so they
+  # report these modules without gating them; Stage 1 runs the integration
+  # projects and gates them at CODECOV_MINIMUM like any other src assembly.
+  # Space-separated assembly names.
+  INTEGRATION_COVERED_MODULES: "EsbDemo.Transport.Kafka"
 
 on:
   pull_request:
@@ -1358,6 +1364,10 @@ jobs:
               # every one of its classes: an assembly only reaches 100% line
               # coverage when every class in it is at 100%.
               $isTest  = $testAssemblies -contains $module
+              if (-not $isTest -and (($env:INTEGRATION_COVERED_MODULES -split '\s+') -contains $module)) {
+                Write-Host "Skipping src module: '$module' - Coverage: ${percent}% (covered by integration tests, gated in Stage 1)"
+                continue
+              }
               $applies = if ($isTest) { $testThreshold } else { $threshold }
               $kind    = if ($isTest) { "test" } else { "src" }
 
@@ -1771,6 +1781,10 @@ jobs:
                 *"|${MODULE}|"*) APPLIES=$TEST_THRESHOLD; KIND="test" ;;
                 *)               APPLIES=$THRESHOLD;      KIND="src"  ;;
               esac
+              if [ "$KIND" = "src" ] && [[ " ${INTEGRATION_COVERED_MODULES} " == *" ${MODULE} "* ]]; then
+                echo "Skipping src module: '$MODULE' - Coverage: ${PERCENT}% (covered by integration tests, gated in Stage 1)"
+                continue
+              fi
               echo "Checking ${KIND} module: '$MODULE' - Coverage: ${PERCENT}%"
               if [ "$PERCENT" -lt "$APPLIES" ]; then
                 echo "  ❌ FAIL: Below ${APPLIES}% threshold"
