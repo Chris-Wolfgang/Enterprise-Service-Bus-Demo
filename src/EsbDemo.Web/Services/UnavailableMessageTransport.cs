@@ -23,8 +23,8 @@ internal sealed class UnavailableMessageTransport : IMessageTransport
     // Never raised: nothing is ever delivered.
     public event EventHandler<MessageReceivedEventArgs>? MessageReceived
     {
-        add { }
-        remove { }
+        add { /* Nothing is delivered, so the handler is not kept. */ }
+        remove { /* No handler was kept, so there is nothing to remove. */ }
     }
 
 
