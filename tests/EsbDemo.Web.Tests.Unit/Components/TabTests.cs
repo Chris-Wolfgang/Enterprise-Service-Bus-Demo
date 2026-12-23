@@ -229,7 +229,7 @@ public sealed class TabTests : ComponentTestBase
         cut.FindAll(".erp-input")[3].Input(" ");
         cut.FindAll(".erp-input")[4].Input(string.Empty);
         cut.FindAll(".erp-input")[5].Input("not a number");
-        ByText(cut, ".erp-key", "[F2=SAVE]").Click();
+        SaveNewCustomer(cut);
 
         var saved = Query<ErpDbContext, CustMast>(db => db.CustMast.Single(c => c.CustNum == "CUST0006"));
         Assert.Equal(("Hooli", "GEN", (string?)null, 0m), (saved.Name, saved.CustType, saved.Terms, saved.CreditLim));
@@ -256,7 +256,7 @@ public sealed class TabTests : ComponentTestBase
         });
 
         cut.FindAll(".erp-input")[0].Input("Hooli");
-        ByText(cut, ".erp-key", "[F2=SAVE]").Click();
+        SaveNewCustomer(cut);
 
         Assert.Equal("Hooli", Query<ErpDbContext, string>(db => db.CustMast.Single(c => c.CustNum == "CUST0007").Name));
         Assert.Equal("Other Session", Query<ErpDbContext, string>(db => db.CustMast.Single(c => c.CustNum == "CUST0006").Name));
@@ -278,7 +278,7 @@ public sealed class TabTests : ComponentTestBase
         cut.FindAll(".erp-input")[3].Input("retl");
         cut.FindAll(".erp-input")[4].Input("net60");
         cut.FindAll(".erp-input")[5].Input("2500.50");
-        ByText(cut, ".erp-key", "[F2=SAVE]").Click();
+        SaveNewCustomer(cut);
 
         var saved = Query<ErpDbContext, CustMast>(db => db.CustMast.Single(c => c.CustNum == "CUST0006"));
         Assert.Equal(("RETL", "NET60", 2500.50m), (saved.CustType, saved.Terms, saved.CreditLim));
@@ -299,7 +299,7 @@ public sealed class TabTests : ComponentTestBase
 
             cut.FindAll(".erp-input")[0].Input("Hooli");
             cut.FindAll(".erp-input")[5].Input("2500.50");
-            ByText(cut, ".erp-key", "[F2=SAVE]").Click();
+            SaveNewCustomer(cut);
 
             var saved = Query<ErpDbContext, CustMast>(db => db.CustMast.Single(c => c.CustNum == "CUST0006"));
             Assert.Equal(2500.50m, saved.CreditLim);
@@ -354,10 +354,21 @@ public sealed class TabTests : ComponentTestBase
         var cut = Render<ErpTab>();
         cut.Find(".erp-roster-new").Click();
         cut.FindAll(".erp-input")[0].Input("Hooli");
-        ByText(cut, ".erp-key", "[F2=SAVE]").Click();
+        SaveNewCustomer(cut);
 
         var saved = Query<ErpDbContext, CustMast>(db => db.CustMast.Single(c => c.CustNum == "CUST0008"));
         Assert.Equal("Hooli", saved.Name);
+    }
+
+
+
+    // ErpConnector saves new customers one at a time behind a gate shared by every ErpConnector, so
+    // when another test holds it the save finishes after Click returns. Wait for the form to close,
+    // which SaveNew does only once the customer is in the database.
+    private static void SaveNewCustomer(IRenderedComponent<ErpTab> cut)
+    {
+        ByText(cut, ".erp-key", "[F2=SAVE]").Click();
+        cut.WaitForAssertion(() => Assert.DoesNotContain("*** NEW CUSTOMER ***", cut.Markup, StringComparison.Ordinal));
     }
 
 
