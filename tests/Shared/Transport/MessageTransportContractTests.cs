@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 
+// This file is shared source linked into each provider's test project, so its namespace names the
+// contract suite, not the folder of whichever project InspectCode sees it in.
+// ReSharper disable once CheckNamespace
 namespace EsbDemo.Transport.Tests.Contract;
 
 // Compiled into every transport test project (see the <Compile Include> link in each csproj), so
