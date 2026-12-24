@@ -29,6 +29,8 @@ opentelemetry-semantic-conventions>=0.66b1,<0.67
 opentelemetry-util-http>=0.66b1,<0.67
 
 # semgrep pins wcmatch~=8.3 (still true of 1.187.0), but wcmatch <= 11.1 is affected by
-# GHSA-53pm-wgxf-c6qf (polynomial-time ReDoS on multi-star patterns).
-# Drop this override once a semgrep release allows wcmatch >= 11.2.
-wcmatch>=11.2
+# GHSA-53pm-wgxf-c6qf (polynomial-time ReDoS on multi-star patterns), and wcmatch <= 12.0.4
+# by GHSA-5fhc-4v76-7q52 (polynomial-time ReDoS on patterns with several `**`; Dependabot
+# alerts #48 and #49). 13.0.0 is the patched release. Drop this override once a semgrep
+# release allows wcmatch >= 13.0.0.
+wcmatch>=13.0.0
