@@ -92,6 +92,33 @@ public interface IMessageTransport : IAsyncDisposable
 
 
     /// <summary>
+    /// Delivers to <paramref name="app"/> again, in <see cref="MessageEnvelope.Sequence"/> order
+    /// across all its topics, every message on its topics with a sequence of at least
+    /// <paramref name="fromSequence"/> that was published before the call and is still retained.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Each delivery has <see cref="MessageReceivedEventArgs.IsReplay"/> set. Replay works whether the
+    /// app is paused or not. Afterwards every message published before the call counts as received by
+    /// the app: none is delivered to it again when it resumes, its backlog is empty, and a message
+    /// below <paramref name="fromSequence"/> that was still waiting for it is skipped.
+    /// </para>
+    /// <para>
+    /// How far back a replay can reach is the broker's retention, which must cover the longest outage
+    /// to recover from.
+    /// </para>
+    /// </remarks>
+    /// <param name="app">The subscribing app to deliver to.</param>
+    /// <param name="fromSequence">The sequence of the first message to deliver again.</param>
+    /// <param name="cancellationToken">A token that cancels the replay.</param>
+    /// <returns>The number of messages delivered again.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="app"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The transport is not started, or is stopped.</exception>
+    Task<int> ReplayAsync(string app, long fromSequence, CancellationToken cancellationToken);
+
+
+
+    /// <summary>
     /// Stops consuming and publishing. Messages not yet consumed stay in the broker.
     /// </summary>
     /// <param name="cancellationToken">A token that cancels waiting for a clean stop.</param>

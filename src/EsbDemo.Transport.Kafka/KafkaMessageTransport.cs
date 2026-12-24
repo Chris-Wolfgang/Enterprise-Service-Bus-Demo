@@ -34,6 +34,7 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
     private readonly Dictionary<string, AppConsumer> _consumers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pausedBeforeStart = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _knownTopics = new(StringComparer.Ordinal);
+    private readonly HashSet<Task> _publishing = [];
     private IAdminClient? _admin;
     private IProducer<string?, string>? _producer;
     private bool _stopped;
@@ -127,20 +128,20 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
             known = _knownTopics.Contains(envelope.Topic);
         }
 
-        if (!known)
-            await EnsureTopicsAsync([envelope.Topic], cancellationToken).ConfigureAwait(false);
+        // Tracked until the broker has the message, so a replay that starts meanwhile waits for it.
+        var publish = ProduceAsync(producer, envelope, known, cancellationToken);
+        lock (_gate)
+            _publishing.Add(publish);
 
-        await producer.ProduceAsync
-        (
-            TopicName(envelope.Topic),
-            new Message<string?, string>
-            {
-                Key = envelope.CorrelationId,
-                Value = EnvelopeJson.Serialize(envelope),
-                Timestamp = new Timestamp(envelope.Timestamp)
-            },
-            cancellationToken
-        ).ConfigureAwait(false);
+        try
+        {
+            await publish.ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+                _publishing.Remove(publish);
+        }
     }
 
 
@@ -229,6 +230,56 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A replay first waits for the publishes already under way, as a message counts as published
+    /// once <see cref="PublishAsync"/> is called but reaches the broker only later. It then reads the
+    /// app's topics from the oldest retained message up to their end offsets, with a consumer of its
+    /// own, and delivers what it read in sequence order. The app's consumer group then moves to
+    /// those end offsets, so nothing replayed waits for it.
+    /// </remarks>
+    public async Task<int> ReplayAsync(string app, long fromSequence, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        AppConsumer? consumer;
+        IAdminClient? admin;
+        Task[] publishing;
+        lock (_gate)
+        {
+            if (_producer is null || _stopped)
+                throw new InvalidOperationException("The Kafka transport is not started.");
+
+            _consumers.TryGetValue(app, out consumer);
+            admin = _admin;
+            publishing = [.. _publishing];
+        }
+
+        if (consumer is null || admin is null)
+            return 0;
+
+        // Every message published before the call is in the broker before its end offsets are read.
+        // A publish that failed never reached the broker, and its caller has the error.
+        var settled = publishing.Select(p => p.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default));
+        await Task.WhenAll(settled).WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        var ends = await EndOffsetsAsync(admin, consumer.Partitions).ConfigureAwait(false);
+        var envelopes = await Task.Run(() => ReadUpTo(ends, cancellationToken), cancellationToken).ConfigureAwait(false);
+
+        var replayed = envelopes
+            .Where(e => e.Sequence >= fromSequence)
+            .OrderBy(e => e.Sequence)
+            .ToList();
+
+        foreach (var envelope in replayed)
+            Deliver(app, envelope, isReplay: true);
+
+        await consumer.MoveToAsync(ends, cancellationToken).ConfigureAwait(false);
+        return replayed.Count;
+    }
+
+
+
+    /// <inheritdoc/>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         List<AppConsumer> consumers;
@@ -272,6 +323,26 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
 
     private string TopicName(string topic) => _options.TopicPrefix + topic;
+
+
+
+    private async Task ProduceAsync(IProducer<string?, string> producer, MessageEnvelope envelope, bool known, CancellationToken cancellationToken)
+    {
+        if (!known)
+            await EnsureTopicsAsync([envelope.Topic], cancellationToken).ConfigureAwait(false);
+
+        await producer.ProduceAsync
+        (
+            TopicName(envelope.Topic),
+            new Message<string?, string>
+            {
+                Key = envelope.CorrelationId,
+                Value = EnvelopeJson.Serialize(envelope),
+                Timestamp = new Timestamp(envelope.Timestamp)
+            },
+            cancellationToken
+        ).ConfigureAwait(false);
+    }
 
 
 
@@ -411,11 +482,61 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
 
 
-    private void Deliver(string app, MessageEnvelope envelope)
+    // The end offset of each partition: the offset the next message published to it will get.
+    private async Task<List<TopicPartitionOffset>> EndOffsetsAsync(IAdminClient admin, IReadOnlyList<TopicPartition> partitions)
+    {
+        var ends = await OffsetsAsync(admin, partitions, OffsetSpec.Latest()).ConfigureAwait(false);
+        return ends.Select(e => new TopicPartitionOffset(e.Key, e.Value)).ToList();
+    }
+
+
+
+    // Reads every retained message of the partitions below their end offsets, with a consumer that
+    // belongs to no group's committed position.
+    private List<MessageEnvelope> ReadUpTo(List<TopicPartitionOffset> ends, CancellationToken cancellationToken)
+    {
+        var envelopes = new List<MessageEnvelope>();
+        var pending = ends
+            .Where(e => e.Offset.Value > 0)
+            .ToDictionary(e => e.TopicPartition, e => e.Offset.Value);
+
+        if (pending.Count == 0)
+            return envelopes;
+
+        var config = ClientConfig<ConsumerConfig>();
+        config.GroupId = _options.ConsumerGroupPrefix + "replay." + Guid.NewGuid().ToString("N");
+        config.EnableAutoCommit = false;
+        config.AutoOffsetReset = AutoOffsetReset.Earliest;
+
+        using var reader = new ConsumerBuilder<string?, string>(config).Build();
+        reader.Assign(pending.Keys.Select(tp => new TopicPartitionOffset(tp, Offset.Beginning)));
+
+        while (pending.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var result = reader.Consume(PollInterval);
+            if (result is null)
+                continue;
+
+            if (EnvelopeJson.Deserialize(result.Message.Value) is { } envelope)
+                envelopes.Add(envelope);
+
+            if (result.Offset.Value + 1 >= pending[result.TopicPartition])
+                pending.Remove(result.TopicPartition);
+        }
+
+        reader.Close();
+        return envelopes;
+    }
+
+
+
+    private void Deliver(string app, MessageEnvelope envelope, bool isReplay = false)
     {
         try
         {
-            MessageReceived?.Invoke(this, new MessageReceivedEventArgs(app, envelope));
+            MessageReceived?.Invoke(this, new MessageReceivedEventArgs(app, envelope, isReplay));
         }
         catch (Exception ex)
         {
@@ -450,6 +571,7 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
         private readonly string _app;
         private readonly IConsumer<string?, string> _consumer;
         private readonly CancellationTokenSource _stop = new();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(List<TopicPartitionOffset> Offsets, TaskCompletionSource Done)> _moves = new();
         private volatile bool _paused;
         private bool _pauseApplied;
         private Task _loop = Task.CompletedTask;
@@ -495,6 +617,25 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
 
 
+        /// <summary>
+        /// Moves the app's group to <paramref name="offsets"/> where it is behind them, on the consumer's
+        /// own thread, and completes once that is committed.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The consumer has stopped.</exception>
+        public async Task MoveToAsync(List<TopicPartitionOffset> offsets, CancellationToken cancellationToken)
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _moves.Enqueue((offsets, done));
+
+            var finished = await Task.WhenAny(done.Task, _loop).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (finished != done.Task)
+                throw new InvalidOperationException($"The Kafka consumer for {_app} has stopped.");
+
+            await done.Task.ConfigureAwait(false);
+        }
+
+
+
         public void Resume() => _paused = false;
 
 
@@ -534,6 +675,7 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
         private void Poll()
         {
+            ApplyMoves();
             ApplyPause();
 
             var result = _consumer.Consume(PollInterval);
@@ -555,6 +697,35 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
                 LogSkipped(_owner._logger, _app, result.Topic, result.Offset.Value);
 
             _consumer.Commit(result);
+        }
+
+
+
+        private void ApplyMoves()
+        {
+            while (_moves.TryDequeue(out var move))
+            {
+                try
+                {
+                    var assigned = _consumer.Assignment.ToHashSet();
+                    var committed = _consumer.Committed(move.Offsets.Select(o => o.TopicPartition), _owner._options.StartupTimeout);
+                    var behind = move.Offsets
+                        .Where(o => committed.Find(x => x.TopicPartition == o.TopicPartition) is not { Offset.IsSpecial: false } c || c.Offset.Value < o.Offset.Value)
+                        .ToList();
+
+                    foreach (var offset in behind.Where(o => assigned.Contains(o.TopicPartition)))
+                        _consumer.Seek(offset);
+
+                    if (behind.Count > 0)
+                        _consumer.Commit(behind);
+
+                    move.Done.TrySetResult();
+                }
+                catch (KafkaException ex)
+                {
+                    move.Done.TrySetException(ex);
+                }
+            }
         }
 
 

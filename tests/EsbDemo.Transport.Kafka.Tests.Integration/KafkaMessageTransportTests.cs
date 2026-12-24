@@ -235,6 +235,70 @@ public sealed class KafkaMessageTransportTests
 
 
 
+    [Fact]
+    public async Task A_replay_includes_the_messages_whose_publish_had_not_reached_the_broker_yet()
+    {
+        var options = _broker.NewOptions();
+        // The producer holds each message for a second before sending it, so the publishes are still
+        // under way when the replay starts.
+        options.Settings["linger.ms"] = "1000";
+        await using var sut = new KafkaMessageTransport(options);
+        var replayed = new List<long>();
+        sut.MessageReceived += (_, e) => { if (e.IsReplay) lock (replayed) replayed.Add(e.Envelope.Sequence); };
+        await sut.PauseAsync("ERP", CancellationToken.None);
+        await sut.StartAsync([new TransportSubscription("ERP", ["account.create", "order.place"])], CancellationToken.None);
+
+        var publishing = new[]
+        {
+            sut.PublishAsync(Envelope(1, "account.create"), CancellationToken.None),
+            sut.PublishAsync(Envelope(2, "order.place"), CancellationToken.None)
+        };
+        var count = await sut.ReplayAsync("ERP", 1, CancellationToken.None);
+        await Task.WhenAll(publishing);
+
+        Assert.Equal(2, count);
+        Assert.Equal([1L, 2L], replayed);
+        Assert.Equal(0, await sut.GetBacklogAsync("ERP", CancellationToken.None));
+    }
+
+
+
+    [Fact]
+    public async Task A_replay_for_an_app_whose_topics_hold_no_messages_delivers_nothing()
+    {
+        await using var sut = new KafkaMessageTransport(_broker.NewOptions());
+        var replayed = new StrongBox<int>();
+        sut.MessageReceived += (_, e) => { if (e.IsReplay) Interlocked.Increment(ref replayed.Value); };
+        await sut.StartAsync([new TransportSubscription("ERP", ["account.create", "order.place"])], CancellationToken.None);
+
+        Assert.Equal(0, await sut.ReplayAsync("ERP", 1, CancellationToken.None));
+
+        Assert.Equal(0, Volatile.Read(ref replayed.Value));
+        Assert.Equal(0, await sut.GetBacklogAsync("ERP", CancellationToken.None));
+    }
+
+
+
+    [Fact]
+    public async Task A_replay_to_an_app_whose_topic_was_deleted_from_the_broker_retries_until_the_startup_timeout_then_fails()
+    {
+        var options = OptionsThatNeverRecreateTopics();
+        options.StartupTimeout = TimeSpan.FromSeconds(2);
+        var logger = new FakeLogger<KafkaMessageTransport>();
+        await using var sut = new KafkaMessageTransport(options, logger);
+        await sut.StartAsync([new TransportSubscription("ERP", ["account.create", "order.place"])], CancellationToken.None);
+        await DeleteTopicAsync(options, "order.place");
+        // The consumer's fault shows the broker no longer has the topic.
+        await WaitUntilAsync(() => logger.Collector.GetSnapshot().Any(r => r.Level == LogLevel.Error));
+        var started = DateTimeOffset.UtcNow;
+
+        await Assert.ThrowsAsync<ListOffsetsException>(() => sut.ReplayAsync("ERP", 1, CancellationToken.None));
+
+        Assert.True(DateTimeOffset.UtcNow - started >= options.StartupTimeout, "The replay gave up before the startup timeout.");
+    }
+
+
+
     // A transport whose clients never create a topic by asking for it, and look at the broker's
     // topics every half second, so a deleted topic stays deleted and its consumer notices at once.
     private KafkaTransportOptions OptionsThatNeverRecreateTopics()

@@ -12,14 +12,25 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\src\EsbDemo.Transport.Kafka\EsbDemo.Transport.Kafka.csproj" />
+		<!-- For the ERP crash-and-recover scenario (tests/Shared/Recovery) on a real broker. -->
+		<ProjectReference Include="..\..\src\EsbDemo.Web\EsbDemo.Web.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
 		<!-- The transport contract suite every provider runs (see tests/Shared/Transport). -->
 		<Compile Include="..\Shared\Transport\*.cs" LinkBase="Shared\Transport" />
+		<Compile Include="..\Shared\Recovery\*.cs" LinkBase="Shared\Recovery" />
+		<Compile Include="..\Shared\ShippedConfig.cs" LinkBase="Shared" />
 	</ItemGroup>
 
 	<ItemGroup>
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="EsbDemo.Tests.Shared" />
+		<Using Include="Microsoft.AspNetCore.Hosting" />
+		<Using Include="Microsoft.Extensions.DependencyInjection" />
 		<Using Include="Xunit" />
 	</ItemGroup>
 
@@ -30,6 +41,7 @@
 		</PackageReference>
 
 		<PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" Version="11.1.0" />
+		<PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
 		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
 		<PackageReference Include="Testcontainers.Kafka" Version="4.17.0" />
 
