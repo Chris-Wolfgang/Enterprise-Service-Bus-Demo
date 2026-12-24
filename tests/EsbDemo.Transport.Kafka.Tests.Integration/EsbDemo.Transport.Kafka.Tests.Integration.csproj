@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<!-- The transport projects target net10.0 only, so their tests do too. These tests need Docker: they run a Kafka broker with Testcontainers. -->
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<IsPackable>false</IsPackable>
+		<IsTestProject>true</IsTestProject>
+		<!-- The Kafka broker is a Linux x64 container: pr.yaml runs (and coverage-gates) this project in Stage 1 only, and skips it on the ARM64 and Windows stages. -->
+		<RequiresLinuxContainers>true</RequiresLinuxContainers>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\..\src\EsbDemo.Transport.Kafka\EsbDemo.Transport.Kafka.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- The transport contract suite every provider runs (see tests/Shared/Transport). -->
+		<Compile Include="..\Shared\Transport\*.cs" LinkBase="Shared\Transport" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="Xunit" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="coverlet.collector" Version="10.1.1">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+		</PackageReference>
+
+		<PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" Version="11.1.0" />
+		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+		<PackageReference Include="Testcontainers.Kafka" Version="4.17.0" />
+
+		<PackageReference Include="xunit" Version="2.9.3" />
+		<PackageReference Include="xunit.assert" Version="2.9.3" />
+		<PackageReference Include="xunit.extensibility.core" Version="2.9.3" />
+		<PackageReference Include="xunit.runner.console" Version="2.9.3">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+		</PackageReference>
+		<PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
+			<PrivateAssets>all</PrivateAssets>
+			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+		</PackageReference>
+	</ItemGroup>
+
+</Project>
