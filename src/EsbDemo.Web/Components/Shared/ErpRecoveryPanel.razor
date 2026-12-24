@@ -1,0 +1,115 @@
+@inject ErpRecoveryService Recovery
+@inject MonitorService Monitor
+@implements IDisposable
+
+<section class="erp-recovery">
+    <h3 class="erp-recovery-title">ERP crash and recovery</h3>
+    <p class="erp-recovery-status">
+        Backups every @Interval. Last backup: @(Recovery.LastSnapshotAt?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "none").
+        @if (Recovery.IsCrashed)
+        {
+            <strong class="erp-recovery-crashed">The ERP crashed: it is offline and restored to its last backup.</strong>
+        }
+    </p>
+    <div class="erp-recovery-actions">
+        <button class="btn-snapshot" disabled="@Recovery.IsCrashed" @onclick="Recovery.TakeSnapshotAsync">Take backup now</button>
+        <button class="btn-crash" disabled="@(Recovery.IsCrashed || Recovery.LastSnapshotAt is null)" @onclick="Recovery.CrashAsync">Crash ERP</button>
+        <button class="btn-recover" disabled="@(!Recovery.IsCrashed)" @onclick="RecoverAsync">Recover</button>
+    </div>
+    @if (_error is not null)
+    {
+        <p class="erp-recovery-error" role="alert">Recovery failed: @_error</p>
+    }
+    @if (Recovery.LastRecovery is { } report)
+    {
+        <p class="erp-recovery-summary">@Summary(report)</p>
+        var checks = Recovery.Verify();
+        @if (checks.Count > 0)
+        {
+            <table class="erp-recovery-checks">
+                <thead>
+                    <tr><th>Reply</th><th>Corr. ID</th><th>Before the crash</th><th>After the replay</th><th>Result</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var check in checks)
+                    {
+                        <tr>
+                            <td>@check.Lost.Topic</td>
+                            <td>@check.Lost.CorrelationId</td>
+                            <td>@check.Lost.Number</td>
+                            <td>@(check.RecoveredNumber ?? "waiting…")</td>
+                            <td class="@ResultClass(check)">@ResultText(check)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    }
+</section>
+
+@code {
+    private string? _error;
+
+
+
+    private string Interval =>
+        Recovery.SnapshotInterval.TotalMinutes >= 1
+            ? $"{Recovery.SnapshotInterval.TotalMinutes.ToString(CultureInfo.InvariantCulture)} min"
+            : $"{Recovery.SnapshotInterval.TotalSeconds.ToString(CultureInfo.InvariantCulture)} s";
+
+
+
+    /// <summary>
+    /// Re-renders when a backup, crash or recovery happens, and as the replayed replies arrive.
+    /// </summary>
+    protected override void OnInitialized()
+    {
+        Recovery.Changed += OnChanged;
+        Monitor.OnChanged += OnChanged;
+    }
+
+
+
+    /// <summary>Unsubscribes from the recovery service and the bus monitor.</summary>
+    public void Dispose()
+    {
+        Recovery.Changed -= OnChanged;
+        Monitor.OnChanged -= OnChanged;
+    }
+
+
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+
+
+    private async Task RecoverAsync()
+    {
+        try
+        {
+            await Recovery.RecoverAsync();
+            _error = null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+
+
+    private static string Summary(RecoveryReport report) =>
+        report.FromSequence is null
+            ? "Last recovery: the ERP had lost no numbered replies, so nothing was replayed."
+            : $"Last recovery: {report.Lost.Count} lost replies; {report.Replayed} messages replayed to the ERP from sequence {report.FromSequence.Value.ToString(CultureInfo.InvariantCulture)}.";
+
+
+
+    private static string ResultClass(RecoveryCheck check) =>
+        check.RecoveredNumber is null ? "check-pending" : check.IsMatch ? "check-match" : "check-mismatch";
+
+
+
+    private static string ResultText(RecoveryCheck check) =>
+        check.RecoveredNumber is null ? "Pending" : check.IsMatch ? "Same number" : "Different number";
+}
