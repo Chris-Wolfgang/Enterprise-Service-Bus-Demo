@@ -20,6 +20,9 @@ public sealed class ErpConnector
     // session and by the auto-response, so two new customers never get the same number.
     private static readonly SemaphoreSlim NewCustomerGate = new(1, 1);
 
+    // The same for order numbers.
+    private static readonly SemaphoreSlim NewOrderGate = new(1, 1);
+
 
     /// <summary>Fired after an inbound ESB message updates the ERP database.</summary>
     public event EventHandler? DataChanged;
@@ -76,6 +79,98 @@ public sealed class ErpConnector
         {
             NewCustomerGate.Release();
         }
+    }
+
+
+    /// <summary>
+    /// Returns the lowest <c>ERP-nnnn</c> order number, from one past the count of
+    /// <paramref name="taken"/>, that is not in <paramref name="taken"/>.
+    /// </summary>
+    /// <param name="taken">The order numbers already in use.</param>
+    /// <returns>The next free order number.</returns>
+    internal static string NextFreeOrderId(IEnumerable<string> taken)
+    {
+        var used = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
+        var nextNum = used.Count + 1;
+        while (used.Contains($"ERP-{nextNum:D4}"))
+            nextNum++;
+
+        return $"ERP-{nextNum:D4}";
+    }
+
+
+    /// <summary>
+    /// Copies every customer and order, as the backup <see cref="RestoreAsync"/> puts back.
+    /// </summary>
+    /// <returns>The snapshot, stamped with the current time.</returns>
+    public async Task<ErpSnapshot> TakeSnapshotAsync()
+    {
+        var db = await _dbFactory.CreateDbContextAsync().ConfigureAwait(false);
+        await using var dbDisposal = db.ConfigureAwait(false);
+
+        var customers = await db.CustMast.AsNoTracking().ToListAsync().ConfigureAwait(false);
+        var orders = await db.Orders.AsNoTracking().ToListAsync().ConfigureAwait(false);
+        return new ErpSnapshot(_timeProvider.GetUtcNow(), customers, orders);
+    }
+
+
+    /// <summary>
+    /// Replaces every customer and order with the ones in <paramref name="snapshot"/>, as restoring
+    /// the ERP's database from a backup does: everything since the snapshot is lost.
+    /// </summary>
+    /// <param name="snapshot">The snapshot to restore.</param>
+    /// <returns>A task that completes once the ERP holds exactly the snapshot.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is <see langword="null"/>.</exception>
+    public async Task RestoreAsync(ErpSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        await NewCustomerGate.WaitAsync().ConfigureAwait(false);
+        await NewOrderGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var db = await _dbFactory.CreateDbContextAsync().ConfigureAwait(false);
+            await using var dbDisposal = db.ConfigureAwait(false);
+
+            db.CustMast.RemoveRange(await db.CustMast.ToListAsync().ConfigureAwait(false));
+            db.Orders.RemoveRange(await db.Orders.ToListAsync().ConfigureAwait(false));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+
+            await db.CustMast.AddRangeAsync(snapshot.Customers.Select(Copy)).ConfigureAwait(false);
+            await db.Orders.AddRangeAsync(snapshot.Orders.Select(Copy)).ConfigureAwait(false);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            NewOrderGate.Release();
+            NewCustomerGate.Release();
+        }
+
+        DataChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+
+    /// <summary>Returns the customer numbers the ERP holds.</summary>
+    /// <returns>The customer numbers, compared case-insensitively.</returns>
+    public async Task<IReadOnlySet<string>> GetCustomerNumbersAsync()
+    {
+        var db = await _dbFactory.CreateDbContextAsync().ConfigureAwait(false);
+        await using var dbDisposal = db.ConfigureAwait(false);
+
+        var numbers = await db.CustMast.Select(c => c.CustNum).ToListAsync().ConfigureAwait(false);
+        return numbers.ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+
+    /// <summary>Returns the order numbers the ERP holds.</summary>
+    /// <returns>The order numbers, compared case-insensitively.</returns>
+    public async Task<IReadOnlySet<string>> GetOrderNumbersAsync()
+    {
+        var db = await _dbFactory.CreateDbContextAsync().ConfigureAwait(false);
+        await using var dbDisposal = db.ConfigureAwait(false);
+
+        var numbers = await db.Orders.Select(o => o.OrderId).ToListAsync().ConfigureAwait(false);
+        return numbers.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
 
@@ -223,9 +318,13 @@ public sealed class ErpConnector
     }
 
     // The ERP answers account.create with account.created: it adds the requested customer under its
-    // next free number and announces that number, so the reply never carries a number in use.
+    // next free number and announces that number, so the reply never carries a number in use. It
+    // answers order.place with order.placed in the same way, under its next free order number.
     private async Task<IReadOnlyDictionary<string, string>> SupplyReplyFieldsAsync(string topic, Dictionary<string, string> fields)
     {
+        if (string.Equals(topic, "order.placed", StringComparison.Ordinal))
+            return await AddOrderAsync(fields).ConfigureAwait(false);
+
         if (!string.Equals(topic, "account.created", StringComparison.Ordinal))
             return new Dictionary<string, string>();
 
@@ -249,6 +348,49 @@ public sealed class ErpConnector
 
         return new Dictionary<string, string> { ["CustomerId"] = cust.CustNum };
     }
+
+    private async Task<IReadOnlyDictionary<string, string>> AddOrderAsync(Dictionary<string, string> fields)
+    {
+        var order = new ErpOrder
+        {
+            OrderRef   = fields.GetValueOrDefault("OrderRef"),
+            CustomerId = fields.GetValueOrDefault("CustomerId"),
+            Amount     = fields.GetValueOrDefault("Amount"),
+            AddDate    = _timeProvider.GetUtcNow().UtcDateTime
+        };
+
+        await NewOrderGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var db = await _dbFactory.CreateDbContextAsync().ConfigureAwait(false);
+            await using var dbDisposal = db.ConfigureAwait(false);
+
+            order.OrderId = NextFreeOrderId(await db.Orders.Select(o => o.OrderId).ToListAsync().ConfigureAwait(false));
+            await db.Orders.AddAsync(order).ConfigureAwait(false);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            NewOrderGate.Release();
+        }
+
+        DataChanged?.Invoke(this, EventArgs.Empty);
+        return new Dictionary<string, string> { ["OrderId"] = order.OrderId };
+    }
+
+
+    private static CustMast Copy(CustMast c) =>
+        new()
+        {
+            CustNum = c.CustNum, Name = c.Name, Email = c.Email, Phone = c.Phone, CustType = c.CustType,
+            ClosedDate = c.ClosedDate, Terms = c.Terms, CreditLim = c.CreditLim, SalesRep = c.SalesRep,
+            AddDate = c.AddDate, ModDate = c.ModDate
+        };
+
+
+    private static ErpOrder Copy(ErpOrder o) =>
+        new() { OrderId = o.OrderId, OrderRef = o.OrderRef, CustomerId = o.CustomerId, Amount = o.Amount, AddDate = o.AddDate };
+
 
     /// <summary>Adds the customer announced by an ERP <c>account.created</c> sent from the app panel.</summary>
     private async Task CreateFromEsbAsync(ErpDbContext db, string customerId, Dictionary<string, string> fields)

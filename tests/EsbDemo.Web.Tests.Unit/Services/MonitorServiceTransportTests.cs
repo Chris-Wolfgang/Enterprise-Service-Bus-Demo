@@ -53,7 +53,7 @@ public sealed class MonitorServiceTransportTests
         sut.RegisterHandler("ERP", (_, _) => { handled++; return Task.CompletedTask; });
         await transport.PauseAsync("ERP", CancellationToken.None);
         sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001")));
-        sut.SetBus("Mock");
+        sut.ResetLog();
         var raised = 0;
         sut.OnChanged += (_, _) => raised++;
 
@@ -122,5 +122,51 @@ public sealed class MonitorServiceTransportTests
         Assert.Throws<ArgumentNullException>(() => new MonitorService(config, null!, time, logger));
         Assert.Throws<ArgumentNullException>(() => new MonitorService(config, transport, null!, logger));
         Assert.Throws<ArgumentNullException>(() => new MonitorService(config, transport, time, null!));
+    }
+
+
+
+    [Fact]
+    public async Task A_replay_redelivers_in_order_marks_the_log_and_runs_the_handler_once_per_message_in_order()
+    {
+        var (sut, transport) = await CreateStartedAsync();
+        var handled = new List<string>();
+        sut.RegisterHandler("ERP", (_, fields) => { lock (handled) handled.Add(fields["Name"]); return Task.CompletedTask; });
+        sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001"), ("Name", "One")));
+        sut.Publish("account.updated", "CRM", "u-2", Fields(("CustomerId", "CUST0001"), ("Name", "Two")));
+        await TestConfig.WaitUntilAsync(() => { lock (handled) return handled.Count == 2; });
+        await transport.PauseAsync("ERP", CancellationToken.None);
+        sut.SetOnline("ERP", false);
+        sut.Publish("account.updated", "CRM", "u-3", Fields(("CustomerId", "CUST0001"), ("Name", "Three")));
+
+        var count = await sut.ReplayAsync("ERP", sut.GetPublished()[1].Sequence);
+        await TestConfig.WaitUntilAsync(() => { lock (handled) return handled.Count == 4; });
+
+        Assert.Equal(2, count);
+        Assert.Equal(new[] { "One", "Two", "Two", "Three" }, handled);
+        Assert.Equal
+        (
+            new[] { "u-2", "u-3" },
+            sut.GetEntries().Where(e => e.IsReplayed).Select(e => e.CorrelationId)
+        );
+        Assert.Equal(0, sut.GetQueuedCount("ERP"));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => sut.ReplayAsync(null!, 1));
+    }
+
+
+
+    [Fact]
+    public async Task Resetting_the_log_forgets_the_published_messages_but_not_the_last_sequence()
+    {
+        var (sut, _) = await CreateStartedAsync();
+        Assert.Equal(0, sut.LastSequence);
+        sut.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001")));
+        var last = sut.LastSequence;
+
+        sut.ResetLog();
+
+        Assert.Empty(sut.GetPublished());
+        Assert.Equal(last, sut.LastSequence);
+        Assert.True(last > 0);
     }
 }

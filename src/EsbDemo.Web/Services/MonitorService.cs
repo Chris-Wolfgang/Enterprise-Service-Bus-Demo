@@ -82,19 +82,102 @@ public sealed partial class MonitorService
     private readonly Dictionary<string, AccountRecord> _accountsByCorrelation = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AccountRecord> _accountsById = new(StringComparer.OrdinalIgnoreCase);
 
-    // Customers that already exist in the systems' databases (the seeded ones). SetBus keeps them,
+    // Customers that already exist in the systems' databases (the seeded ones). ResetLog keeps them,
     // because switching the bus does not reset the databases.
     private readonly Dictionary<string, AccountRecord> _existingAccounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CancellationTokenSource> _pendingCreateCts = new(StringComparer.Ordinal);
 
-    // Bumped by SetBus. An auto-response scheduled before the switch carries the old value and is
+    // Every message published since the last reset, in sequence order: what a recovery searches
+    // for the requests to replay and the replies to check.
+    private readonly List<MessageEnvelope> _journal = [];
+
+    // Per app, the end of the chain its auto-responses and replayed handler calls run on, so the app
+    // acts on them one at a time in the order it received them, as a system that mints numbers
+    // (the ERP's customer and order numbers) must for a replay to mint the same ones.
+    private readonly Dictionary<string, Task> _appChains = new(StringComparer.OrdinalIgnoreCase);
+
+    // Bumped by ResetLog. An auto-response scheduled before the reset carries the old value and is
     // dropped, so a reply to a request from the old log never reaches the reset one.
     private int _busGeneration;
 
     /// <summary>
-    /// Gets the name of the bus implementation in use. Defaults to <c>Mock</c>.
+    /// Gets the name of the bus provider in use, such as <c>Mock</c> or <c>Kafka</c>. It is chosen at
+    /// startup and does not change while the app runs.
     /// </summary>
-    public string SelectedBus { get; private set; } = "Mock";
+    public string SelectedBus => _transport.Name;
+
+
+
+    /// <summary>
+    /// Gets why the bus provider could not be started, or <see langword="null"/> if it is running.
+    /// While it is set, nothing is published.
+    /// </summary>
+    public string? BusError { get; private set; }
+
+
+
+    /// <summary>
+    /// Gets a value indicating whether the bus provider is running, so messages can be published.
+    /// </summary>
+    public bool IsBusAvailable => BusError is null;
+
+
+
+    /// <summary>
+    /// Gets the sequence number of the last message published, or 0 before the first.
+    /// </summary>
+    public long LastSequence
+    {
+        get
+        {
+            lock (_gate)
+                return _lastSequence;
+        }
+    }
+
+
+
+    /// <summary>
+    /// Returns every message published since the log was last reset, in sequence order.
+    /// </summary>
+    /// <returns>A snapshot of the published messages.</returns>
+    public IReadOnlyList<MessageEnvelope> GetPublished()
+    {
+        lock (_gate)
+            return [.. _journal];
+    }
+
+
+
+    /// <summary>
+    /// Delivers to <paramref name="appName"/> again, in sequence order, every message on its topics
+    /// from <paramref name="fromSequence"/> on, through the bus.
+    /// </summary>
+    /// <remarks>
+    /// The app acts on each replayed message as it did the first time, one at a time and in order:
+    /// its handler runs and its auto-responses are published again. Afterwards nothing waits for
+    /// the app any more, whether it is online or not. The log marks each replayed delivery.
+    /// </remarks>
+    /// <param name="appName">The app to replay to.</param>
+    /// <param name="fromSequence">The sequence number of the first message to deliver again.</param>
+    /// <param name="cancellationToken">A token that cancels the replay.</param>
+    /// <returns>The number of messages delivered again.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="appName"/> is <see langword="null"/>.</exception>
+    public async Task<int> ReplayAsync(string appName, long fromSequence, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(appName);
+
+        var count = await _transport.ReplayAsync(appName, fromSequence, cancellationToken).ConfigureAwait(false);
+
+        lock (_gate)
+        {
+            if (_waiting.TryGetValue(appName, out var waiting))
+                waiting.Clear();
+        }
+
+        NotifyChanged();
+        return count;
+    }
 
 
     /// <summary>
@@ -246,10 +329,28 @@ public sealed partial class MonitorService
     /// <summary>
     /// Starts the transport with every configured app's subscriptions.
     /// </summary>
+    /// <remarks>
+    /// When the transport cannot start, for example because its broker cannot be reached, the app
+    /// keeps running: <see cref="BusError"/> says why, and nothing is published.
+    /// </remarks>
     /// <param name="cancellationToken">A token that cancels starting.</param>
-    /// <returns>A task that completes once the transport can publish and deliver.</returns>
-    public Task StartAsync(CancellationToken cancellationToken = default) =>
-        _transport.StartAsync(new ConfigSubscriptions(_config), cancellationToken);
+    /// <returns>A task that completes once the transport has started or failed to.</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await _transport.StartAsync(new ConfigSubscriptions(_config), cancellationToken).ConfigureAwait(false);
+            BusError = null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            BusError = ex.Message;
+            LogBusUnavailable(_logger, ex, _transport.Name);
+        }
+
+        NotifyChanged();
+    }
 
 
     /// <summary>
@@ -356,7 +457,7 @@ public sealed partial class MonitorService
     /// <see cref="GetAccounts"/> offers it before any message about it has crossed the bus.
     /// </summary>
     /// <remarks>
-    /// Registering the same customer number again replaces its fields. <see cref="SetBus"/> keeps
+    /// Registering the same customer number again replaces its fields. <see cref="ResetLog"/> keeps
     /// these registrations.
     /// </remarks>
     /// <param name="customerId">The shared customer number, such as <c>CUST0001</c>.</param>
@@ -387,15 +488,14 @@ public sealed partial class MonitorService
 
 
     /// <summary>
-    /// Switches the bus implementation and resets the log, account tracking, pending timeouts,
-    /// scheduled auto-responses and queued messages.
+    /// Clears the message log and the account tracking, and drops pending timeouts, scheduled
+    /// auto-responses and the queued counts. Messages still waiting in the transport from before the
+    /// reset are dropped when they arrive. The bus provider does not change.
     /// </summary>
-    /// <param name="bus">The name of the bus to use.</param>
-    public void SetBus(string bus)
+    public void ResetLog()
     {
         lock (_gate)
         {
-            SelectedBus = bus;
             _busGeneration++;
             _entries.Clear();
 
@@ -412,6 +512,7 @@ public sealed partial class MonitorService
             // Messages still waiting in the transport belong to the old log: drop them when they arrive.
             _resetSequence = _lastSequence;
             _diffs.Clear();
+            _journal.Clear();
 
             foreach (var waiting in _waiting.Values)
                 waiting.Clear();
@@ -448,11 +549,14 @@ public sealed partial class MonitorService
     {
         if (fields is null) throw new ArgumentNullException(nameof(fields));
 
+        if (!IsBusAvailable)
+            return;
+
         PublishCore(topic, sourceApp, correlationId, fields, isUserInitiated, busGeneration: null);
     }
 
 
-    // Publishes unless busGeneration is set and SetBus has run since it was read: the check and the
+    // Publishes unless busGeneration is set and ResetLog has run since it was read: the check and the
     // publish share one hold of the lock, so a reset cannot slip in between.
     private void PublishCore(
         string topic,
@@ -508,6 +612,8 @@ public sealed partial class MonitorService
                 Timestamp = now,
                 IsUserInitiated = isUserInitiated
             };
+
+            _journal.Add(envelope);
 
             // Published under the lock, so the transport receives messages in sequence order.
             InBatch(handlerCalls, () => _transport.PublishAsync(envelope, CancellationToken.None), $"publish {topic}");
@@ -745,7 +851,7 @@ public sealed partial class MonitorService
         // Delivered on the thread that is publishing or resuming under the lock: join its batch.
         if (_gate.IsHeldByCurrentThread && _deliveryBatch is { } batch)
         {
-            ReceiveEnvelope(e.App, e.Envelope, batch);
+            ReceiveEnvelope(e.App, e.Envelope, e.IsReplay, batch);
             return;
         }
 
@@ -753,7 +859,7 @@ public sealed partial class MonitorService
         bool logged;
 
         lock (_gate)
-            logged = ReceiveEnvelope(e.App, e.Envelope, handlerCalls);
+            logged = ReceiveEnvelope(e.App, e.Envelope, e.IsReplay, handlerCalls);
 
         if (!logged)
             return;
@@ -765,7 +871,7 @@ public sealed partial class MonitorService
 
 
     // Caller holds _gate. Returns false for a message published before the log was reset.
-    private bool ReceiveEnvelope(string appName, MessageEnvelope envelope, List<HandlerCall> handlerCalls)
+    private bool ReceiveEnvelope(string appName, MessageEnvelope envelope, bool isReplay, List<HandlerCall> handlerCalls)
     {
         if (envelope.Sequence <= _resetSequence)
             return false;
@@ -776,7 +882,7 @@ public sealed partial class MonitorService
         Receive(
             app, appName, envelope.Topic, envelope.SourceApp, envelope.CorrelationId,
             new Dictionary<string, string>(envelope.Fields), envelope.Timestamp, envelope.IsUserInitiated,
-            TakeDiff(envelope.Sequence), isQueued, handlerCalls
+            TakeDiff(envelope.Sequence), isQueued, isReplay, handlerCalls
         );
 
         return true;
@@ -856,6 +962,7 @@ public sealed partial class MonitorService
         bool isUserInitiated,
         Dictionary<string, string>? oldAccountFields,
         bool isQueued,
+        bool isReplay,
         List<HandlerCall> handlerCalls
     )
     {
@@ -873,7 +980,8 @@ public sealed partial class MonitorService
                     ? "Self-originated — no action taken"
                     : BuildReceiverSummary(appName, topic, fields, oldAccountFields) ?? BuildSummary(fields),
                 CssClass = isSelfOrigin ? "topic-self" : _config.GetTopicCssClass(topic),
-                IsQueued = isQueued
+                IsQueued = isQueued,
+                IsReplayed = isReplay
             }
         );
 
@@ -883,8 +991,16 @@ public sealed partial class MonitorService
         if (app is not null)
             TriggerAutoResponse(app, topic, correlationId, fields, isUserInitiated);
 
-        if (_handlers.TryGetValue(appName, out var handler))
-            handlerCalls.Add(new HandlerCall(appName, handler, topic, new Dictionary<string, string>(fields)));
+        if (!_handlers.TryGetValue(appName, out var handler))
+            return;
+
+        var copy = new Dictionary<string, string>(fields);
+
+        // A replayed message waits behind the app's pending replies, as it did the first time.
+        if (isReplay)
+            Chain(appName, delay: null, () => handler(topic, copy), $"{appName} handler for replayed {topic}");
+        else
+            handlerCalls.Add(new HandlerCall(appName, handler, topic, copy));
     }
 
 
@@ -906,8 +1022,13 @@ public sealed partial class MonitorService
             !string.Equals(autoResponse.Publish, topic, StringComparison.Ordinal))
         {
             var busGeneration = _busGeneration;
-            Observe
+
+            // The delay starts now, but the reply waits for the app's earlier replies: an app answers
+            // its requests in the order it received them.
+            Chain
             (
+                app.Name,
+                Task.Delay(AutoResponseDelay, _timeProvider, CancellationToken.None),
                 () => PublishAutoResponseAsync(autoResponse.Publish, app.Name, correlationId, fields, busGeneration),
                 $"{app.Name} auto-response {autoResponse.Publish}"
             );
@@ -981,9 +1102,7 @@ public sealed partial class MonitorService
         int busGeneration
     )
     {
-        await Task.Delay(AutoResponseDelay, _timeProvider, CancellationToken.None).ConfigureAwait(false);
-
-        // The bus was switched while the reply was waiting: the request it answers is gone.
+        // The log was reset while the reply was waiting: the request it answers is gone.
         lock (_gate)
         {
             if (busGeneration != _busGeneration)
@@ -1065,6 +1184,32 @@ public sealed partial class MonitorService
 
     // Starts the work inside the try, so a synchronous throw from it is logged the same way as a
     // faulted task, and the awaited task is always one this method started.
+    // Caller holds _gate. Runs work after the app's chain so far, and after delay if one is given.
+    // A failure is logged by Observe and does not stop the work queued behind it.
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "The chain awaits the tasks MonitorService itself queued for the app, and the app has no JoinableTaskFactory to deadlock.")]
+    private void Chain(string appName, Task? delay, Func<Task> work, string operation)
+    {
+        var previous = _appChains.GetValueOrDefault(appName, Task.CompletedTask);
+        var next = RunChainedAsync(previous, delay, work);
+        _appChains[appName] = next;
+        Observe(() => next, operation);
+    }
+
+
+
+    [SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "The chain awaits the tasks MonitorService itself queued for the app, and the app has no JoinableTaskFactory to deadlock.")]
+    private static async Task RunChainedAsync(Task previous, Task? delay, Func<Task> work)
+    {
+        if (delay is not null)
+            await delay.ConfigureAwait(false);
+
+        // WhenAny completes when previous does, faulted or not: its failure was logged already.
+        await Task.WhenAny(previous).ConfigureAwait(false);
+        await work().ConfigureAwait(false);
+    }
+
+
+
     private void Observe(Func<Task> start, string operation) =>
         _ = ObserveAsync(start, operation);
 
@@ -1123,7 +1268,7 @@ public sealed partial class MonitorService
 
 
     // Invokes each subscriber on its own, so one throwing UI subscriber neither stops the others
-    // nor propagates into the Publish / SetOnline / SetBus call that raised the event (#165).
+    // nor propagates into the Publish / SetOnline / ResetLog call that raised the event (#165).
     private void NotifyChanged()
     {
         if (Volatile.Read(ref _onChanged) is not { } handlers)
@@ -1146,6 +1291,11 @@ public sealed partial class MonitorService
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "An OnChanged subscriber threw")]
     private static partial void LogSubscriberFault(ILogger logger, Exception exception);
+
+
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "The {Provider} bus could not be started; publishing is disabled")]
+    private static partial void LogBusUnavailable(ILogger logger, Exception exception, string provider);
 
 
     private static string? BuildReceiverSummary(

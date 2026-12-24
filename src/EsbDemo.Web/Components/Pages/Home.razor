@@ -43,7 +43,7 @@
                         @foreach (var entry in entries)
                         {
                             var isSend = entry.Direction == MonitorDirection.Send;
-                            var rowClass = $"{(isSend ? "row-send" : "row-recv")} {(entry.IsQueued ? "queued" : "")}".Trim();
+                            var rowClass = $"{(isSend ? "row-send" : "row-recv")} {(entry.IsQueued ? "queued" : "")} {(entry.IsReplayed ? "replayed" : "")}".Trim();
                             <tr class="@rowClass">
                                 <td class="col-time">@entry.Timestamp.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</td>
                                 <td class="col-topic"><span class="topic-badge @entry.CssClass">@entry.Topic</span></td>
@@ -52,7 +52,7 @@
                                     <span class="dir-badge @(isSend ? "dir-send" : "dir-recv")">@entry.DirectionLabel</span>
                                 </td>
                                 <td class="col-corr">@(entry.CorrelationId ?? "—")</td>
-                                <td class="col-summary">@entry.Summary</td>
+                                <td class="col-summary">@if (entry.IsReplayed) { <span class="replay-badge">REPLAY</span> }@entry.Summary</td>
                             </tr>
                         }
                     </tbody>
@@ -67,6 +67,7 @@
     else if (_activeTab == "erp")
     {
         <ErpTab />
+        <ErpRecoveryPanel />
     }
     else if (_activeTab == "ecommerce")
     {

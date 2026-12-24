@@ -22,14 +22,118 @@ public sealed class LayoutTests : ComponentTestBase
 
 
     [Fact]
-    public void MainLayout_when_another_bus_is_selected_switches_the_bus()
+    public void The_bus_selector_offers_every_provider_and_no_restart_is_pending_at_first()
+    {
+        var cut = Render<MainLayout>(p => p.Add(l => l.Body, "<p>page</p>"));
+
+        var options = cut.FindAll("#bus-select option");
+        Assert.Equal(new[] { "Mock", "Kafka", "RabbitMQ" }, options.Select(o => o.GetAttribute("value")));
+        Assert.Equal(new[] { "Mock In-Memory", "Apache Kafka", "RabbitMQ Streams" }, options.Select(o => o.TextContent));
+        Assert.DoesNotContain(options, o => o.HasAttribute("disabled"));
+        Assert.Empty(cut.FindAll(".bus-notice"));
+    }
+
+
+
+    [Fact]
+    public async Task Choosing_another_bus_saves_it_and_asks_for_a_restart_without_switching_the_running_bus()
     {
         var cut = Render<MainLayout>(p => p.Add(l => l.Body, "<p>page</p>"));
 
         cut.Find("#bus-select").Change("Kafka");
 
-        Assert.Equal("Kafka", Monitor.SelectedBus);
-        Assert.Equal("Kafka", cut.Find(".bus-badge").TextContent);
+        cut.WaitForAssertion(() => Assert.Equal("Restart the app to switch to Apache Kafka.", cut.Find(".bus-notice").TextContent));
+        Assert.Equal(("Kafka", "Mock", "Mock"), (BusSettings.SavedProvider, Monitor.SelectedBus, cut.Find(".bus-badge").TextContent));
+        Assert.Contains("\"Kafka\"", await File.ReadAllTextAsync(BusSettings.Path), StringComparison.Ordinal);
+
+        cut.Find("#bus-select").Change("Mock");
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".bus-notice")));
+        Assert.Equal("Mock", BusSettings.SavedProvider);
+    }
+
+
+
+    [Fact]
+    public async Task A_saved_choice_for_the_next_start_is_shown_with_the_restart_prompt()
+    {
+        await BusSettings.SaveAsync("RabbitMQ");
+
+        var cut = Render<MainLayout>(p => p.Add(l => l.Body, "<p>page</p>"));
+
+        Assert.Equal("RabbitMQ", cut.Find("#bus-select").GetAttribute("value"));
+        Assert.Equal("Restart the app to switch to RabbitMQ Streams.", cut.Find(".bus-notice").TextContent);
+    }
+
+
+
+    [Fact]
+    public async Task A_choice_that_cannot_be_saved_says_why_and_asks_for_no_restart()
+    {
+        // A file where the settings folder should be, so the folder cannot be created.
+        var folder = Path.GetDirectoryName(BusSettings.Path)!;
+        await File.WriteAllTextAsync(folder, "in the way");
+        try
+        {
+            var cut = Render<MainLayout>(p => p.Add(l => l.Body, "<p>page</p>"));
+
+            cut.Find("#bus-select").Change("Kafka");
+
+            cut.WaitForAssertion(() => Assert.StartsWith("Could not save the bus choice: ", Assert.Single(cut.FindAll(".bus-notice")).TextContent, StringComparison.Ordinal));
+            Assert.Null(BusSettings.SavedProvider);
+        }
+        finally
+        {
+            File.Delete(folder);
+        }
+    }
+
+
+
+    [Fact]
+    public void Reset_log_clears_the_log_and_keeps_the_bus()
+    {
+        Monitor.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001")));
+        var cut = Render<MainLayout>(p => p.Add(l => l.Body, "<p>page</p>"));
+
+        cut.Find(".btn-reset-log").Click();
+
+        Assert.Empty(Monitor.GetEntries());
+        Assert.Equal("Mock", Monitor.SelectedBus);
+    }
+
+
+
+    [Fact]
+    public async Task An_unavailable_bus_shows_a_banner_naming_it_and_the_error_and_disables_publishing()
+    {
+        var unavailable = new EsbDemo.Web.Services.MonitorService
+        (
+            Config,
+            new EsbDemo.Web.Services.UnavailableMessageTransport("RabbitMQ", "RabbitMQ Streams support is not built yet (#377)."),
+            Time,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<EsbDemo.Web.Services.MonitorService>.Instance
+        );
+        await unavailable.StartAsync();
+
+        // A context of its own, since this layout runs on a different bus from the shared one.
+        await using var context = new BunitContext();
+        context.Services.AddSingleton(Config);
+        context.Services.AddSingleton(unavailable);
+        context.Services.AddSingleton(BusSettings);
+        context.Services.AddSingleton<TimeProvider>(Time);
+        var cut = context.Render<MainLayout>(p => p.Add(l => l.Body, "<p>page</p>"));
+        unavailable.Publish("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001")));
+
+        Assert.Equal
+        (
+            "The RabbitMQ Streams bus is unavailable: RabbitMQ Streams support is not built yet (#377). Publishing is disabled. Choose another bus above and restart the app.",
+            System.Text.RegularExpressions.Regex.Replace(cut.Find(".bus-unavailable").TextContent.Trim(), @"\s+", " ", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1))
+        );
+        Assert.All(cut.FindAll(".btn-action"), b => Assert.True(b.HasAttribute("disabled")));
+        Assert.Empty(unavailable.GetEntries());
+        Assert.False(unavailable.IsBusAvailable);
+        Assert.Equal("RabbitMQ", cut.Find("#bus-select").GetAttribute("value"));
     }
 
 

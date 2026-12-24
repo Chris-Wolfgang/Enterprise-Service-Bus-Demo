@@ -777,7 +777,7 @@ public sealed class MonitorServiceTests
 
 
     [Fact]
-    public async Task SetBus_when_called_resets_the_log_accounts_queues_and_pending_timeouts()
+    public async Task ResetLog_when_called_resets_the_log_accounts_queues_and_pending_timeouts()
     {
         var (sut, time) = await CreateAsync();
         sut.SetOnline("ERP", online: false);
@@ -785,10 +785,10 @@ public sealed class MonitorServiceTests
         var raised = 0;
         sut.OnChanged += (_, _) => raised++;
 
-        sut.SetBus("Kafka");
+        sut.ResetLog();
         time.Advance(MonitorService.AccountCreateTimeout);
 
-        Assert.Equal("Kafka", sut.SelectedBus);
+        Assert.Equal("Mock", sut.SelectedBus);
         Assert.Empty(sut.GetEntries());
         Assert.Empty(sut.GetAccounts());
         Assert.Equal(0, sut.GetQueuedCount("ERP"));
@@ -798,7 +798,7 @@ public sealed class MonitorServiceTests
 
 
     [Fact]
-    public async Task A_late_auto_response_after_SetBus_is_dropped()
+    public async Task A_late_auto_response_after_ResetLog_is_dropped()
     {
         var (sut, time) = await CreateAsync();
         var supplied = new List<string>();
@@ -813,7 +813,7 @@ public sealed class MonitorServiceTests
         );
         sut.Publish("account.create", "CRM", "corr-old", Fields(("Name", "Old Co")), isUserInitiated: true);
 
-        sut.SetBus("Kafka");
+        sut.ResetLog();
         sut.Publish("account.create", "CRM", "corr-new", Fields(("Name", "New Co")), isUserInitiated: true);
         time.Advance(MonitorService.AutoResponseDelay);
         await TestConfig.WaitUntilAsync(() => Sent(sut, "account.created").Length == 1);
@@ -826,7 +826,7 @@ public sealed class MonitorServiceTests
 
 
     [Fact]
-    public async Task An_auto_response_whose_bus_is_switched_while_it_is_composed_is_dropped()
+    public async Task An_auto_response_whose_log_is_reset_while_it_is_composed_is_dropped()
     {
         var (sut, time) = await CreateAsync();
         var supplierCalls = 0;
@@ -836,7 +836,7 @@ public sealed class MonitorServiceTests
             (_, _) =>
             {
                 if (++supplierCalls == 1)
-                    sut.SetBus("Kafka");
+                    sut.ResetLog();
 
                 return Task.FromResult<IReadOnlyDictionary<string, string>>(Fields());
             }
@@ -884,7 +884,7 @@ public sealed class MonitorServiceTests
 
 
     [Fact]
-    public async Task TrackExistingAccount_when_registered_again_replaces_the_fields_and_survives_SetBus()
+    public async Task TrackExistingAccount_when_registered_again_replaces_the_fields_and_survives_ResetLog()
     {
         var (sut, _) = await CreateAsync();
         var raised = 0;
@@ -892,7 +892,7 @@ public sealed class MonitorServiceTests
 
         sut.TrackExistingAccount("CUST0001", Fields(("Name", "First")));
         sut.TrackExistingAccount("CUST0001", Fields(("Name", "Second")));
-        sut.SetBus("Kafka");
+        sut.ResetLog();
 
         var account = Assert.Single(sut.GetAccounts());
         Assert.Equal(("CUST0001", "Active", "Second"), (account.CustomerId, account.Status, account.Fields["Name"]));

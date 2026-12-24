@@ -28,7 +28,7 @@
             var capturedTopic = topic;
             var capturedApp = app.Name;
             <button class="btn-action"
-                    disabled="@(!isOnline)"
+                    disabled="@(!isOnline || !Monitor.IsBusAvailable)"
                     @onclick="() => OpenDialog(capturedTopic, capturedApp)">
                 @topicLabel
             </button>
