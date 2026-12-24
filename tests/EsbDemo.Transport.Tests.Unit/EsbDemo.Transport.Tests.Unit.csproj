@@ -13,6 +13,11 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- The transport contract suite every provider runs (see tests/Shared/Transport). -->
+		<Compile Include="..\Shared\Transport\*.cs" LinkBase="Shared\Transport" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<Using Include="Xunit" />
 	</ItemGroup>
 
