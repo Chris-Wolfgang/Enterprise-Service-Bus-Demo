@@ -1,4 +1,6 @@
-namespace EsbDemo.Transport.Mock;
+using EsbDemo.Transport;
+
+namespace EsbDemo.Tests.InMemoryBus;
 
 /// <summary>
 /// An in-memory transport that needs no broker: it delivers each message on the publishing thread
@@ -12,10 +14,11 @@ namespace EsbDemo.Transport.Mock;
 /// later changes routes by them.
 /// </para>
 /// <para>
-/// The Mock is scaffolding to run the demo without Docker; it goes away once a real broker works.
+/// It is for tests that need a bus but no broker; the app itself runs only on real brokers. It passes
+/// the same contract tests as they do.
 /// </para>
 /// </remarks>
-public sealed class MockMessageTransport : IMessageTransport
+public sealed class InMemoryMessageTransport : IMessageTransport
 {
     private readonly Lock _gate = new();
     private readonly HashSet<string> _paused = new(StringComparer.OrdinalIgnoreCase);
@@ -29,22 +32,22 @@ public sealed class MockMessageTransport : IMessageTransport
 
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MockMessageTransport"/> class that delivers
+    /// Initializes a new instance of the <see cref="InMemoryMessageTransport"/> class that delivers
     /// once <see cref="StartAsync"/> has been called.
     /// </summary>
-    public MockMessageTransport()
+    public InMemoryMessageTransport()
     {
     }
 
 
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MockMessageTransport"/> class that is already
+    /// Initializes a new instance of the <see cref="InMemoryMessageTransport"/> class that is already
     /// started with <paramref name="subscriptions"/>.
     /// </summary>
     /// <param name="subscriptions">The topics each app consumes, read at every publish.</param>
     /// <exception cref="ArgumentNullException"><paramref name="subscriptions"/> is <see langword="null"/>.</exception>
-    public MockMessageTransport(IReadOnlyCollection<TransportSubscription> subscriptions)
+    public InMemoryMessageTransport(IReadOnlyCollection<TransportSubscription> subscriptions)
     {
         ArgumentNullException.ThrowIfNull(subscriptions);
         _subscriptions = subscriptions;
@@ -57,8 +60,10 @@ public sealed class MockMessageTransport : IMessageTransport
 
 
 
-    /// <inheritdoc/>
-    public string Name => "Mock";
+    /// <summary>
+    /// Gets the provider name to report, so a test can stand this in for a real provider.
+    /// </summary>
+    public string Name { get; init; } = "InMemory";
 
 
 
@@ -90,7 +95,7 @@ public sealed class MockMessageTransport : IMessageTransport
         lock (_gate)
         {
             if (_subscriptions is null || _stopped)
-                throw new InvalidOperationException("The Mock transport is not started.");
+                throw new InvalidOperationException($"The {Name} transport is not started.");
 
             _log.Add(CopyOf(envelope));
 
@@ -173,7 +178,7 @@ public sealed class MockMessageTransport : IMessageTransport
         lock (_gate)
         {
             if (_subscriptions is null || _stopped)
-                throw new InvalidOperationException("The Mock transport is not started.");
+                throw new InvalidOperationException($"The {Name} transport is not started.");
 
             var topics = _subscriptions
                 .Where(s => string.Equals(s.App, app, StringComparison.OrdinalIgnoreCase))

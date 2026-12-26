@@ -7,7 +7,6 @@ using EsbDemo.Web.Data.CustomerPortal;
 using EsbDemo.Web.Data.DataWarehouse;
 using EsbDemo.Web.Data.ECommerce;
 using EsbDemo.Web.Data.Erp;
-using EsbDemo.Web.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
@@ -29,7 +28,7 @@ public sealed class TabDisposalTests : BunitContext, IAsyncLifetime
     public async Task InitializeAsync()
     {
         var time = new FakeTimeProvider();
-        var monitor = new MonitorService(await ShippedConfig.LoadAsync(), time);
+        var monitor = TestMonitor.Create(await ShippedConfig.LoadAsync(), time);
         var suffix = Guid.NewGuid().ToString("N");
 
         Services.AddSingleton<TimeProvider>(time);

@@ -1,6 +1,6 @@
 # Running the demo on a real message broker
 
-The demo starts on the **Mock In-Memory** bus, which needs nothing installed. It can also run on **Apache Kafka** or **RabbitMQ Streams**, in Docker or on a broker you already have.
+The demo needs a message broker: **Apache Kafka**, the default, or **RabbitMQ Streams**, in Docker or on a broker you already have.
 
 ## With Docker
 
@@ -14,7 +14,7 @@ docker compose --profile kafka up -d --wait
 docker compose --profile rabbitmq up -d --wait
 ```
 
-Then run the app, pick the same bus in the selector at the top of the page, and restart the app. The bus is chosen once, at startup, so a new choice takes effect at the next start. The app's default settings match the compose file, so nothing else needs setting.
+Then run the app. It starts on Kafka; for RabbitMQ, pick it in the selector at the top of the page and restart the app. The bus is chosen once, at startup, so a new choice takes effect at the next start. The app's default settings match the compose file, so nothing else needs setting.
 
 | Broker | Address | Notes |
 |--------|---------|-------|
@@ -37,7 +37,7 @@ The app still starts, and a banner says why the bus is unavailable. Start the br
 
 Settings are read from the usual .NET configuration sources: `src/EsbDemo.Web/appsettings.json`, environment variables (`Bus__RabbitMQ__Host`) and command-line arguments (`--Bus:RabbitMQ:Host broker.example.com`). The app creates the topics or streams it needs, so its user must be allowed to.
 
-`Bus:Provider` is `Mock`, `Kafka` or `RabbitMQ`. The choice made in the selector is saved in `bus-settings.json` and **wins over every other source**. The file is in `%APPDATA%\EsbDemo` on Windows and `~/.config/EsbDemo` on Linux; `Bus:SettingsPath` moves it.
+`Bus:Provider` is `Kafka` (the default) or `RabbitMQ`. The choice made in the selector is saved in `bus-settings.json` and **wins over every other source**. The file is in `%APPDATA%\EsbDemo` on Windows and `~/.config/EsbDemo` on Linux; `Bus:SettingsPath` moves it.
 
 Keep passwords out of `appsettings.json`, which is in source control: use environment variables.
 

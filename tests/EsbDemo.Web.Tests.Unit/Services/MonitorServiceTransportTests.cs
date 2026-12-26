@@ -1,5 +1,5 @@
+using EsbDemo.Tests.InMemoryBus;
 using EsbDemo.Transport;
-using EsbDemo.Transport.Mock;
 using EsbDemo.Web.Models;
 using EsbDemo.Web.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,9 +15,9 @@ public sealed class MonitorServiceTransportTests
 
 
 
-    private static async Task<(MonitorService Sut, MockMessageTransport Transport)> CreateStartedAsync()
+    private static async Task<(MonitorService Sut, InMemoryMessageTransport Transport)> CreateStartedAsync()
     {
-        var transport = new MockMessageTransport();
+        var transport = new InMemoryMessageTransport();
         var sut = new MonitorService(await ShippedConfig.LoadAsync(), transport, new FakeTimeProvider(), NullLogger<MonitorService>.Instance);
         await sut.StartAsync();
         return (sut, transport);
@@ -114,7 +114,7 @@ public sealed class MonitorServiceTransportTests
     public async Task The_constructor_rejects_a_missing_argument()
     {
         var config = await ShippedConfig.LoadAsync();
-        var transport = new MockMessageTransport();
+        var transport = new InMemoryMessageTransport();
         var time = new FakeTimeProvider();
         var logger = NullLogger<MonitorService>.Instance;
 

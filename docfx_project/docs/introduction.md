@@ -13,7 +13,7 @@ An interactive demo of how an ESB can help your organization connect various sys
 - **Auto-responses** - the ERP mints customer numbers (`account.create` -> `account.created`) and confirms orders (`order.place` -> `order.placed`); a create with no reply within 10 seconds is flagged.
 - **Offline systems** - messages for an offline system queue and are delivered in order when it returns.
 - **Crash and recovery** - a crashed ERP goes back to its last backup, and the messages since then are replayed in order, so it hands out the same numbers again.
-- **A choice of bus** - in memory, Apache Kafka or RabbitMQ Streams.
+- **A choice of bus** - Apache Kafka or RabbitMQ Streams.
 - **Message monitor** - every send and receive, with correlation IDs.
 - **Configuration as data** - systems and topics come from `apps.json` and `topics.json`.
 

@@ -17,6 +17,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\src\EsbDemo.Web\EsbDemo.Web.csproj" />
+		<ProjectReference Include="..\EsbDemo.Tests.InMemoryBus\EsbDemo.Tests.InMemoryBus.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -48,7 +48,7 @@ public abstract class ComponentTestBase : BunitContext, IAsyncLifetime
     public async Task InitializeAsync()
     {
         Config = await ShippedConfig.LoadAsync();
-        Monitor = new MonitorService(Config, Time);
+        Monitor = TestMonitor.Create(Config, Time);
 
         var suffix = Guid.NewGuid().ToString("N");
         BusSettings = new BusSettingsStore(Path.Combine(Path.GetTempPath(), "esb-bus-" + suffix, "bus-settings.json"));

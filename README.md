@@ -27,29 +27,30 @@ A Blazor Server app (`src/EsbDemo.Web`) with six simulated business systems - **
 
 - The ERP can **crash and recover** (ERP tab): it goes back to its last backup, and the messages sent since then are replayed in their original order, so customers and orders get the same numbers as before.
 
-The bus selector offers three buses: **Mock In-Memory**, the default, which needs nothing installed, and **Apache Kafka** and **RabbitMQ Streams**, which need a broker. A new choice takes effect when the app restarts. See [Running the demo on a real message broker](docs/BROKERS.md).
+The bus selector offers two message brokers: **Apache Kafka**, the default, and **RabbitMQ Streams**. A new choice takes effect when the app restarts. See [Running the demo on a real message broker](docs/BROKERS.md).
 
 ---
 
 ## 🚀 Run the demo
 
-Prerequisite: the [.NET 11 SDK](https://dotnet.microsoft.com/download) (`global.json` pins SDK `11.0.100` with `rollForward: latestFeature`; the web app itself targets `net10.0`).
+Prerequisites: the [.NET 11 SDK](https://dotnet.microsoft.com/download) (`global.json` pins SDK `11.0.100` with `rollForward: latestFeature`; the web app itself targets `net10.0`), and [Docker](https://docs.docker.com/get-docker/) for the message broker, unless you already have one.
 
 ```bash
 git clone https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo.git
 cd Enterprise-Service-Bus-Demo
+docker compose --profile kafka up -d --wait
 dotnet run --project src/EsbDemo.Web
 ```
 
 Then open the URL printed in the console (by default `http://localhost:5281`, or `https://localhost:7189` with `--launch-profile https`).
 
-To run it on Kafka or RabbitMQ, start the broker with Docker, pick it in the bus selector and restart the app:
+To run it on RabbitMQ instead, start that broker, pick it in the bus selector and restart the app:
 
 ```bash
-docker compose --profile kafka up -d --wait      # or: --profile rabbitmq
+docker compose --profile rabbitmq up -d --wait
 ```
 
-[docs/BROKERS.md](docs/BROKERS.md) covers using a broker you already have.
+Without a broker the app still starts, but it shows a banner and publishes nothing. [docs/BROKERS.md](docs/BROKERS.md) covers using a broker you already have.
 
 ---
 
@@ -71,12 +72,12 @@ The systems and messages are data, not code - edit the JSON files in `src/EsbDem
 | `src/EsbDemo.Core` (`netstandard2.0`) | Config model (`AppConfig`, `TopicConfig`) and the placeholder resolver. |
 | `src/EsbDemo.Web` (`net10.0`) | The Blazor Server app: `MonitorService` (publishes, delivers and logs messages), one connector and one EF Core in-memory database per system, and the UI. |
 | `src/EsbDemo.Transport.Abstractions` | `IMessageTransport`, which every bus implements, and the message envelope. |
-| `src/EsbDemo.Transport.Mock` | The in-memory bus. |
 | `src/EsbDemo.Transport.Kafka`, `src/EsbDemo.Transport.RabbitMQ` | The Apache Kafka and RabbitMQ Streams buses. |
 | `tests/EsbDemo.Core.Tests.Unit` | Unit tests for Core, run on every TFM from .NET Framework 4.6.2 to .NET 11. |
 | `tests/EsbDemo.Web.Tests.Unit` | Unit and bUnit component tests for the web app. |
-| `tests/EsbDemo.Transport.Tests.Unit` | Unit tests for the envelope and the Mock bus. |
+| `tests/EsbDemo.Transport.Tests.Unit` | Unit tests for the envelope and the in-memory bus the tests use. |
 | `tests/EsbDemo.Transport.Kafka.Tests.Integration`, `tests/EsbDemo.Transport.RabbitMQ.Tests.Integration` | The same contract tests on real brokers, which they start in Docker. |
+| `tests/EsbDemo.Tests.InMemoryBus` | An in-memory bus for tests that need no broker. The app cannot use it. |
 | `tests/EsbDemo.Tests.Fuzz` | Property-based (CsCheck) tests. |
 
 Nothing in this repository is published as a NuGet package.

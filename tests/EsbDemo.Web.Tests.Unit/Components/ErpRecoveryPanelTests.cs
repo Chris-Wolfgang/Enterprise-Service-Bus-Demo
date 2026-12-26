@@ -1,5 +1,5 @@
 using Bunit;
-using EsbDemo.Transport.Mock;
+using EsbDemo.Tests.InMemoryBus;
 using EsbDemo.Web.Components.Pages;
 using EsbDemo.Web.Components.Shared;
 using EsbDemo.Web.Connectors;
@@ -74,7 +74,7 @@ public sealed class ErpRecoveryPanelTests : ComponentTestBase
     [Fact]
     public async Task A_replay_the_bus_refuses_shows_why_and_leaves_the_ERP_crashed()
     {
-        var transport = new MockMessageTransport();
+        var transport = new InMemoryMessageTransport();
         var monitor = new MonitorService(Config, transport, Time, NullLogger<MonitorService>.Instance);
         await monitor.StartAsync();
         var erp = new ErpConnector(monitor, Services.GetRequiredService<IDbContextFactory<ErpDbContext>>(), Time);
@@ -92,7 +92,7 @@ public sealed class ErpRecoveryPanelTests : ComponentTestBase
         var cut = context.Render<ErpRecoveryPanel>();
         cut.Find(".btn-recover").Click();
 
-        cut.WaitForAssertion(() => Assert.Equal("Recovery failed: The Mock transport is not started.", cut.Find(".erp-recovery-error").TextContent));
+        cut.WaitForAssertion(() => Assert.Equal("Recovery failed: The InMemory transport is not started.", cut.Find(".erp-recovery-error").TextContent));
         Assert.True(recovery.IsCrashed);
     }
 

@@ -31,7 +31,7 @@ public interface IMessageTransport : IAsyncDisposable
 
 
     /// <summary>
-    /// Gets the provider's name, such as <c>Mock</c> or <c>Kafka</c>.
+    /// Gets the provider's name, such as <c>Kafka</c> or <c>RabbitMQ</c>.
     /// </summary>
     string Name { get; }
 

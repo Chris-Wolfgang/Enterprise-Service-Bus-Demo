@@ -9,7 +9,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="..\..\src\EsbDemo.Transport.Mock\EsbDemo.Transport.Mock.csproj" />
+		<ProjectReference Include="..\EsbDemo.Tests.InMemoryBus\EsbDemo.Tests.InMemoryBus.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

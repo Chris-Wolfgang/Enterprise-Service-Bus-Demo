@@ -1,8 +1,8 @@
-using EsbDemo.Transport.Mock;
+using EsbDemo.Tests.InMemoryBus;
 
 namespace EsbDemo.Transport.Tests.Unit;
 
-public sealed class MockMessageTransportTests
+public sealed class InMemoryMessageTransportTests
 {
     private static readonly TransportSubscription[] Subscriptions =
     [
@@ -39,7 +39,7 @@ public sealed class MockMessageTransportTests
     [Fact]
     public async Task A_message_is_delivered_before_PublishAsync_returns_to_every_subscriber_with_its_own_copy()
     {
-        await using var sut = new MockMessageTransport(Subscriptions);
+        await using var sut = new InMemoryMessageTransport(Subscriptions);
         var received = Record(sut);
         var sent = Envelope(1, "account.created");
 
@@ -60,7 +60,7 @@ public sealed class MockMessageTransportTests
     public async Task The_subscriptions_are_read_at_each_publish()
     {
         var subscriptions = new List<TransportSubscription>();
-        await using var sut = new MockMessageTransport(subscriptions);
+        await using var sut = new InMemoryMessageTransport(subscriptions);
         var received = Record(sut);
 
         await sut.PublishAsync(Envelope(1, "ping"), CancellationToken.None);
@@ -75,7 +75,7 @@ public sealed class MockMessageTransportTests
     [Fact]
     public async Task Resuming_after_a_stop_delivers_nothing_and_a_restart_delivers_again()
     {
-        await using var sut = new MockMessageTransport();
+        await using var sut = new InMemoryMessageTransport();
         var received = Record(sut);
         await sut.StartAsync(Subscriptions, CancellationToken.None);
         await sut.PauseAsync("CRM", CancellationToken.None);
@@ -88,7 +88,7 @@ public sealed class MockMessageTransportTests
 
         Assert.Equal(new[] { ("Data Warehouse", 1L), ("CRM", 2L), ("Data Warehouse", 2L) }, received.Select(r => (r.App, r.Envelope.Sequence)));
         Assert.Equal(1, await sut.GetBacklogAsync("CRM", CancellationToken.None));
-        Assert.Equal("Mock", sut.Name);
+        Assert.Equal("InMemory", sut.Name);
     }
 
 
@@ -96,11 +96,11 @@ public sealed class MockMessageTransportTests
     [Fact]
     public async Task Null_arguments_and_a_cancelled_token_are_rejected()
     {
-        await using var sut = new MockMessageTransport(Subscriptions);
+        await using var sut = new InMemoryMessageTransport(Subscriptions);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
-        Assert.Throws<ArgumentNullException>(() => new MockMessageTransport(null!));
+        Assert.Throws<ArgumentNullException>(() => new InMemoryMessageTransport(null!));
         await Assert.ThrowsAsync<ArgumentNullException>(() => sut.StartAsync(null!, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentNullException>(() => sut.PublishAsync(null!, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentNullException>(() => sut.PauseAsync(null!, CancellationToken.None));

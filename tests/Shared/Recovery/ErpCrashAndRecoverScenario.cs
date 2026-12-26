@@ -9,7 +9,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace EsbDemo.Tests.Recovery;
 
-// Compiled into EsbDemo.Web.Tests.Unit (on the Mock) and into the broker integration tests (on a real
+// Compiled into EsbDemo.Web.Tests.Unit (on the in-memory bus) and into the broker integration tests (on a real
 // broker), so the demo's crash and recovery is proven on each.
 
 /// <summary>

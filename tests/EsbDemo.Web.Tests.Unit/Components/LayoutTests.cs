@@ -16,7 +16,7 @@ public sealed class LayoutTests : ComponentTestBase
 
         Assert.Equal("page", cut.Find("#page-body").TextContent);
         Assert.Equal(6, cut.FindAll(".app-card").Count);
-        Assert.Equal("Mock", cut.Find(".bus-badge").TextContent);
+        Assert.Equal("Kafka", cut.Find(".bus-badge").TextContent);
     }
 
 
@@ -27,8 +27,8 @@ public sealed class LayoutTests : ComponentTestBase
         var cut = Render<MainLayout>(p => p.Add(l => l.Body, "<p>page</p>"));
 
         var options = cut.FindAll("#bus-select option");
-        Assert.Equal(new[] { "Mock", "Kafka", "RabbitMQ" }, options.Select(o => o.GetAttribute("value")));
-        Assert.Equal(new[] { "Mock In-Memory", "Apache Kafka", "RabbitMQ Streams" }, options.Select(o => o.TextContent));
+        Assert.Equal(new[] { "Kafka", "RabbitMQ" }, options.Select(o => o.GetAttribute("value")));
+        Assert.Equal(new[] { "Apache Kafka", "RabbitMQ Streams" }, options.Select(o => o.TextContent));
         Assert.DoesNotContain(options, o => o.HasAttribute("disabled"));
         Assert.Empty(cut.FindAll(".bus-notice"));
     }
@@ -40,16 +40,16 @@ public sealed class LayoutTests : ComponentTestBase
     {
         var cut = Render<MainLayout>(p => p.Add(l => l.Body, "<p>page</p>"));
 
+        cut.Find("#bus-select").Change("RabbitMQ");
+
+        cut.WaitForAssertion(() => Assert.Equal("Restart the app to switch to RabbitMQ Streams.", cut.Find(".bus-notice").TextContent));
+        Assert.Equal(("RabbitMQ", "Kafka", "Kafka"), (BusSettings.SavedProvider, Monitor.SelectedBus, cut.Find(".bus-badge").TextContent));
+        Assert.Contains("\"RabbitMQ\"", await File.ReadAllTextAsync(BusSettings.Path), StringComparison.Ordinal);
+
         cut.Find("#bus-select").Change("Kafka");
 
-        cut.WaitForAssertion(() => Assert.Equal("Restart the app to switch to Apache Kafka.", cut.Find(".bus-notice").TextContent));
-        Assert.Equal(("Kafka", "Mock", "Mock"), (BusSettings.SavedProvider, Monitor.SelectedBus, cut.Find(".bus-badge").TextContent));
-        Assert.Contains("\"Kafka\"", await File.ReadAllTextAsync(BusSettings.Path), StringComparison.Ordinal);
-
-        cut.Find("#bus-select").Change("Mock");
-
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".bus-notice")));
-        Assert.Equal("Mock", BusSettings.SavedProvider);
+        Assert.Equal("Kafka", BusSettings.SavedProvider);
     }
 
 
@@ -99,7 +99,7 @@ public sealed class LayoutTests : ComponentTestBase
         cut.Find(".btn-reset-log").Click();
 
         Assert.Empty(Monitor.GetEntries());
-        Assert.Equal("Mock", Monitor.SelectedBus);
+        Assert.Equal("Kafka", Monitor.SelectedBus);
     }
 
 
@@ -127,7 +127,7 @@ public sealed class LayoutTests : ComponentTestBase
 
         Assert.Equal
         (
-            "The RabbitMQ Streams bus is unavailable: RabbitMQ Streams support is not built yet (#377). Publishing is disabled. Choose another bus above and restart the app.",
+            "The RabbitMQ Streams bus is unavailable: RabbitMQ Streams support is not built yet (#377). Publishing is disabled. Start the broker or choose another bus above, then restart the app.",
             System.Text.RegularExpressions.Regex.Replace(cut.Find(".bus-unavailable").TextContent.Trim(), @"\s+", " ", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1))
         );
         Assert.All(cut.FindAll(".btn-action"), b => Assert.True(b.HasAttribute("disabled")));

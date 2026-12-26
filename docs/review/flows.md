@@ -2,7 +2,7 @@
 
 The thorough code review (`claude-sessions/standards/code-review.md`) uses this map. A **file pass** reads every file. A **flow pass** traces each flow below end to end, through every file it crosses, and checks the invariants listed against it. When a reviewer finds a flow that is missing, they add it here in the ledger PR.
 
-The repo is an app, not a library: a Blazor Server demo (`EsbDemo.Web`) of five systems (CRM, ERP, e-commerce, customer portal, data warehouse, plus a WMS tab) talking over a mock in-memory bus (`MonitorService`), with a small `netstandard2.0` core (`EsbDemo.Core`) for configuration models and `PlaceholderResolver`. Each system keeps its data in an EF Core in-memory database.
+The repo is an app, not a library: a Blazor Server demo (`EsbDemo.Web`) of five systems (CRM, ERP, e-commerce, customer portal, data warehouse, plus a WMS tab) talking over a message broker, Kafka or RabbitMQ Streams (`MonitorService`, `IMessageTransport`), with a small `netstandard2.0` core (`EsbDemo.Core`) for configuration models and `PlaceholderResolver`. Each system keeps its data in an EF Core in-memory database.
 
 ## Areas
 
