@@ -16,6 +16,8 @@ dotnet run --project src/EsbDemo.Web
 
 Open the URL printed in the console (by default `http://localhost:5281`).
 
+The demo runs on an in-memory bus. To run it on Kafka or RabbitMQ Streams, see [Running the demo on a real message broker](https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/blob/main/docs/BROKERS.md).
+
 ## Try it
 
 1. In the app panel on the left, click **Create Customer** under **CRM** and submit the dialog. The CRM publishes `account.create`; the ERP answers with `account.created`, and the other systems add the customer. (The system tabs edit, deactivate and re-activate existing customers; the only tab that creates one is the **ERP** tab's **[F4] New Customer**, which publishes `account.created` directly.)
