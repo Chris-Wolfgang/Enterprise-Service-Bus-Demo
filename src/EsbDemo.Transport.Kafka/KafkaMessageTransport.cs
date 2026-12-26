@@ -207,13 +207,16 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
         ).ConfigureAwait(false);
 
         // A partition may appear once per request, so the oldest and the end offsets are two requests.
-        var starts = await OffsetsAsync(admin, partitions, OffsetSpec.Earliest()).ConfigureAwait(false);
-        var ends = await OffsetsAsync(admin, partitions, OffsetSpec.Latest()).ConfigureAwait(false);
+        var starts = await OffsetsAsync(admin, partitions, OffsetSpec.Earliest(), leaveOutDeleted: true).ConfigureAwait(false);
+        var ends = await OffsetsAsync(admin, partitions, OffsetSpec.Latest(), leaveOutDeleted: true).ConfigureAwait(false);
 
         long backlog = 0;
         foreach (var tp in partitions)
         {
-            var start = starts[tp];
+            // A topic deleted from the broker has no offsets, and no messages waiting.
+            if (!starts.TryGetValue(tp, out var start) || !ends.TryGetValue(tp, out var end))
+                continue;
+
             var done = committed
                 .SelectMany(c => c.Partitions)
                 .Where(p => p.TopicPartition == tp && !p.Offset.IsSpecial)
@@ -221,7 +224,7 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
                 .DefaultIfEmpty(start)
                 .Max();
 
-            backlog += Math.Max(0, ends[tp] - Math.Max(done, start));
+            backlog += Math.Max(0, end - Math.Max(done, start));
         }
 
         return backlog;
@@ -347,8 +350,9 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
 
 
     // A topic created moments ago can answer "no leader yet" for a short while: retry until the
-    // startup timeout before giving up.
-    private async Task<Dictionary<TopicPartition, long>> OffsetsAsync(IAdminClient admin, IEnumerable<TopicPartition> partitions, OffsetSpec spec)
+    // startup timeout before giving up. With leaveOutDeleted, the partitions of topics the broker no
+    // longer has are missing from the result instead of failing it.
+    private async Task<Dictionary<TopicPartition, long>> OffsetsAsync(IAdminClient admin, IEnumerable<TopicPartition> partitions, OffsetSpec spec, bool leaveOutDeleted)
     {
         var request = partitions
             .Select(tp => new TopicPartitionOffsetSpec { TopicPartition = tp, OffsetSpec = spec })
@@ -365,11 +369,11 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
                     new ListOffsetsOptions { RequestTimeout = _options.StartupTimeout }
                 ).ConfigureAwait(false);
 
-                return result.ResultInfos.ToDictionary
-                (
-                    r => r.TopicPartitionOffsetError.TopicPartition,
-                    r => r.TopicPartitionOffsetError.Offset.Value
-                );
+                return OffsetsByPartition(result.ResultInfos);
+            }
+            catch (ListOffsetsException ex) when (leaveOutDeleted && ex.Result.ResultInfos.TrueForAll(r => r.TopicPartitionOffsetError.Error.Code is ErrorCode.NoError or ErrorCode.UnknownTopicOrPart))
+            {
+                return OffsetsByPartition(ex.Result.ResultInfos);
             }
             catch (ListOffsetsException) when (DateTimeOffset.UtcNow < deadline)
             {
@@ -377,6 +381,14 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
             }
         }
     }
+
+
+
+    private static Dictionary<TopicPartition, long> OffsetsByPartition(List<ListOffsetsResultInfo> partitions) =>
+        partitions
+            .Select(r => r.TopicPartitionOffsetError)
+            .Where(o => !o.Error.IsError)
+            .ToDictionary(o => o.TopicPartition, o => o.Offset.Value);
 
 
 
@@ -485,7 +497,7 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
     // The end offset of each partition: the offset the next message published to it will get.
     private async Task<List<TopicPartitionOffset>> EndOffsetsAsync(IAdminClient admin, IReadOnlyList<TopicPartition> partitions)
     {
-        var ends = await OffsetsAsync(admin, partitions, OffsetSpec.Latest()).ConfigureAwait(false);
+        var ends = await OffsetsAsync(admin, partitions, OffsetSpec.Latest(), leaveOutDeleted: false).ConfigureAwait(false);
         return ends.Select(e => new TopicPartitionOffset(e.Key, e.Value)).ToList();
     }
 
