@@ -46,7 +46,7 @@ public sealed class ProgramTests
         await using var factory = CreateHost();
         using var client = factory.CreateClient();
 
-        var known = factory.Services.GetRequiredService<EsbDemo.Web.Services.MonitorService>().GetAccounts();
+        var known = factory.Services.GetRequiredService<MonitorService>().GetAccounts();
 
         Assert.Equal
         (

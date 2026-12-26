@@ -5,7 +5,6 @@ using EsbDemo.Core.Services;
 using EsbDemo.Transport;
 using EsbDemo.Web.Connectors;
 using EsbDemo.Web.Models;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EsbDemo.Web.Services;
 
