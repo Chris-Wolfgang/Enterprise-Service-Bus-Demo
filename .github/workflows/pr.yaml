@@ -43,7 +43,7 @@ env:
   # report these modules without gating them; Stage 1 runs the integration
   # projects and gates them at CODECOV_MINIMUM like any other src assembly.
   # Space-separated assembly names.
-  INTEGRATION_COVERED_MODULES: "EsbDemo.Transport.Kafka"
+  INTEGRATION_COVERED_MODULES: "EsbDemo.Transport.Kafka EsbDemo.Transport.RabbitMQ"
 
 on:
   pull_request:
