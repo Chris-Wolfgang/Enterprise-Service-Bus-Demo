@@ -28,7 +28,7 @@
     @if (Monitor.BusError is { } busError)
     {
         <div class="bus-notice bus-notice-error bus-unavailable" role="alert">
-            The @BusProviders.LabelOf(Monitor.SelectedBus) bus is unavailable: @busError
+            The @BusProviders.LabelOf(Monitor.SelectedBus) bus is unavailable: @(busError.TrimEnd('.')).
             Publishing is disabled. Start the broker or choose another bus above, then restart the app.
         </div>
     }
