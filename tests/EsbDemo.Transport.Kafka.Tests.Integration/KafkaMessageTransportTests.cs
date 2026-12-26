@@ -325,6 +325,29 @@ public sealed class KafkaMessageTransportTests
 
 
 
+    [Fact]
+    public async Task A_topic_deleted_from_the_broker_counts_as_empty_in_the_backlog_and_the_other_topics_still_count()
+    {
+        var options = OptionsThatNeverRecreateTopics();
+        var logger = new FakeLogger<KafkaMessageTransport>();
+        await using var sut = new KafkaMessageTransport(options, logger);
+        await sut.PauseAsync("ERP", CancellationToken.None);
+        await sut.StartAsync([new TransportSubscription("ERP", ["account.create", "order.place"])], CancellationToken.None);
+        await sut.PublishAsync(Envelope(1, "account.create"), CancellationToken.None);
+        await sut.PublishAsync(Envelope(2, "order.place"), CancellationToken.None);
+        Assert.Equal(2, await sut.GetBacklogAsync("ERP", CancellationToken.None));
+        await DeleteTopicAsync(options, "order.place");
+        // The consumer's fault shows the broker no longer has the topic.
+        await WaitUntilAsync(() => logger.Collector.GetSnapshot().Any(r => r.Level == LogLevel.Error));
+        var asked = DateTimeOffset.UtcNow;
+
+        Assert.Equal(1, await sut.GetBacklogAsync("ERP", CancellationToken.None));
+
+        Assert.True(DateTimeOffset.UtcNow - asked < options.StartupTimeout, "The deleted topic was retried until the startup timeout.");
+    }
+
+
+
     // A transport whose clients never create a topic by asking for it, and look at the broker's
     // topics every half second, so a deleted topic stays deleted and its consumer notices at once.
     private KafkaTransportOptions OptionsThatNeverRecreateTopics()
