@@ -175,7 +175,9 @@ public abstract class ErpCrashAndRecoverScenario
             await using (db)
                 await db.Database.EnsureCreatedAsync();
 
-            var time = new FakeTimeProvider();
+            // From now, not the fake clock's default of the year 2000: a broker deletes messages whose
+            // timestamp is older than its retention.
+            var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
             var monitor = new MonitorService(await ShippedConfig.LoadAsync(), transport, time, NullLogger<MonitorService>.Instance);
             await monitor.StartAsync();
             return new Demo(services, transport, monitor, time);
