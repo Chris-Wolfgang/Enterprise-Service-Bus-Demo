@@ -1,0 +1,66 @@
+# The message brokers the demo can run on, one profile each:
+#
+#   docker compose --profile kafka up -d --wait
+#   docker compose --profile rabbitmq up -d --wait
+#
+# Each listens on localhost only, on the address in the app's default settings, without encryption:
+# for trying the demo out, not for production. See docs/BROKERS.md.
+name: esbdemo
+
+services:
+  kafka:
+    image: confluentinc/cp-kafka:7.9.2
+    profiles: [kafka]
+    ports:
+      - "127.0.0.1:9092:9092"
+    environment:
+      # One node that is both broker and controller (KRaft, no ZooKeeper).
+      CLUSTER_ID: ZXNiZGVtby1rYWZrYS0wMQ
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://localhost:9093
+      # Not localhost, which Windows resolves to ::1 first, where the port is not published.
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.4.2-management
+    profiles: [rabbitmq]
+    # The broker names its data after the host, so a fixed name keeps the data across containers.
+    hostname: esbdemo-rabbitmq
+    ports:
+      - "127.0.0.1:5552:5552"    # streams
+      - "127.0.0.1:15672:15672"  # management UI, guest / guest
+    configs:
+      - source: rabbitmq-plugins
+        target: /etc/rabbitmq/enabled_plugins
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      # A plain port probe: rabbitmq-diagnostics would run as root here and, on a first start, can
+      # create the Erlang cookie before the server does, which then cannot read it and exits.
+      test: ["CMD", "bash", "-c", "</dev/tcp/localhost/5552"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+configs:
+  rabbitmq-plugins:
+    content: "[rabbitmq_management,rabbitmq_stream,rabbitmq_stream_management]."
+
+volumes:
+  kafka-data:
+  rabbitmq-data:

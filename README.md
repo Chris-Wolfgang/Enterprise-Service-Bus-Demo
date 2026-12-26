@@ -17,7 +17,7 @@ An interactive demo of how an ESB can help your organization connect various sys
 
 ## 🎬 What the demo shows
 
-A Blazor Server app (`src/EsbDemo.Web`) with six simulated business systems - **CRM**, **ERP**, **eCommerce**, **WMS**, **Customer Portal** and **Data Warehouse** - connected through an in-memory message bus:
+A Blazor Server app (`src/EsbDemo.Web`) with six simulated business systems - **CRM**, **ERP**, **eCommerce**, **WMS**, **Customer Portal** and **Data Warehouse** - connected through a message bus:
 
 - Each system has its own tab and its own in-memory database. Editing, deactivating or re-activating a customer in a tab (or creating one in the ERP tab) **publishes** a message on a topic such as `account.updated` or `account.created`. The **app panel** buttons publish any topic a system is configured for, including the requests `account.create` ("Create Customer") and `order.place` ("Place Order"), which no tab offers.
 - Every system that **subscribes** to that topic receives the message and updates its own data, so a change made in one tab shows up in the others.
@@ -25,7 +25,9 @@ A Blazor Server app (`src/EsbDemo.Web`) with six simulated business systems - **
 - The **app panel** on the left takes any system **offline**; messages for it are queued and delivered, in order, when it comes back online (shown dimmed in the log).
 - The **message monitor** on the home page logs every send and receive with its correlation ID.
 
-The bus selector offers only the **Mock In-Memory** bus today; Apache Kafka and RabbitMQ Streams are listed as coming soon.
+- The ERP can **crash and recover** (ERP tab): it goes back to its last backup, and the messages sent since then are replayed in their original order, so customers and orders get the same numbers as before.
+
+The bus selector offers three buses: **Mock In-Memory**, the default, which needs nothing installed, and **Apache Kafka** and **RabbitMQ Streams**, which need a broker. A new choice takes effect when the app restarts. See [Running the demo on a real message broker](docs/BROKERS.md).
 
 ---
 
@@ -40,6 +42,14 @@ dotnet run --project src/EsbDemo.Web
 ```
 
 Then open the URL printed in the console (by default `http://localhost:5281`, or `https://localhost:7189` with `--launch-profile https`).
+
+To run it on Kafka or RabbitMQ, start the broker with Docker, pick it in the bus selector and restart the app:
+
+```bash
+docker compose --profile kafka up -d --wait      # or: --profile rabbitmq
+```
+
+[docs/BROKERS.md](docs/BROKERS.md) covers using a broker you already have.
 
 ---
 
@@ -59,9 +69,14 @@ The systems and messages are data, not code - edit the JSON files in `src/EsbDem
 | Project | Purpose |
 |---------|---------|
 | `src/EsbDemo.Core` (`netstandard2.0`) | Config model (`AppConfig`, `TopicConfig`) and the placeholder resolver. |
-| `src/EsbDemo.Web` (`net10.0`) | The Blazor Server app: `MonitorService` (the in-memory bus), one connector and one EF Core in-memory database per system, and the UI. |
+| `src/EsbDemo.Web` (`net10.0`) | The Blazor Server app: `MonitorService` (publishes, delivers and logs messages), one connector and one EF Core in-memory database per system, and the UI. |
+| `src/EsbDemo.Transport.Abstractions` | `IMessageTransport`, which every bus implements, and the message envelope. |
+| `src/EsbDemo.Transport.Mock` | The in-memory bus. |
+| `src/EsbDemo.Transport.Kafka`, `src/EsbDemo.Transport.RabbitMQ` | The Apache Kafka and RabbitMQ Streams buses. |
 | `tests/EsbDemo.Core.Tests.Unit` | Unit tests for Core, run on every TFM from .NET Framework 4.6.2 to .NET 11. |
 | `tests/EsbDemo.Web.Tests.Unit` | Unit and bUnit component tests for the web app. |
+| `tests/EsbDemo.Transport.Tests.Unit` | Unit tests for the envelope and the Mock bus. |
+| `tests/EsbDemo.Transport.Kafka.Tests.Integration`, `tests/EsbDemo.Transport.RabbitMQ.Tests.Integration` | The same contract tests on real brokers, which they start in Docker. |
 | `tests/EsbDemo.Tests.Fuzz` | Property-based (CsCheck) tests. |
 
 Nothing in this repository is published as a NuGet package.
@@ -79,6 +94,7 @@ This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) f
 - **GitHub Repository:** [https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo](https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo)
 - **API Documentation:** https://Chris-Wolfgang.github.io/Enterprise-Service-Bus-Demo/
 - **Formatting Guide:** [docs/README-FORMATTING.md](docs/README-FORMATTING.md)
+- **Running on Kafka or RabbitMQ:** [docs/BROKERS.md](docs/BROKERS.md)
 - **Verifying a release build:** [docs/REPRODUCIBLE-BUILD.md](docs/REPRODUCIBLE-BUILD.md)
 - **Contributing Guide:** [CONTRIBUTING.md](CONTRIBUTING.md)
 
