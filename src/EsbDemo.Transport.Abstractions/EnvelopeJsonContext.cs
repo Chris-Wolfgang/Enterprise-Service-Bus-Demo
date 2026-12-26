@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace EsbDemo.Transport.Kafka;
+namespace EsbDemo.Transport;
 
 /// <summary>The source-generated JSON metadata for <see cref="EnvelopeJson"/>.</summary>
 [JsonSerializable(typeof(EnvelopeJson.Wire))]

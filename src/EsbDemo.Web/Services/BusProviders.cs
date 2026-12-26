@@ -1,6 +1,7 @@
 using EsbDemo.Transport;
 using EsbDemo.Transport.Kafka;
 using EsbDemo.Transport.Mock;
+using EsbDemo.Transport.RabbitMQ;
 
 namespace EsbDemo.Web.Services;
 
@@ -50,9 +51,10 @@ public static class BusProviders
     /// Creates the transport for the provider named by <c>Bus:Provider</c> (<see cref="Mock"/> when it is not set).
     /// </summary>
     /// <remarks>
-    /// A provider the demo does not support yet, or an unknown name, gets a transport that fails to
-    /// start with a message saying so, so the app starts with the unavailable-bus banner. Kafka's
-    /// settings come from the <c>Kafka</c> subsection, bound to <see cref="KafkaTransportOptions"/>.
+    /// An unknown name gets a transport that fails to start with a message saying so, so the app
+    /// starts with the unavailable-bus banner. Each broker's settings come from its own subsection:
+    /// <c>Kafka</c>, bound to <see cref="KafkaTransportOptions"/>, and <c>RabbitMQ</c>, bound to
+    /// <see cref="RabbitMQTransportOptions"/>.
     /// </remarks>
     /// <param name="bus">The <c>Bus</c> configuration section.</param>
     /// <param name="services">The app's services, for loggers.</param>
@@ -78,7 +80,11 @@ public static class BusProviders
         }
 
         if (string.Equals(provider, RabbitMQ, StringComparison.OrdinalIgnoreCase))
-            return new UnavailableMessageTransport(RabbitMQ, "RabbitMQ Streams support is not built yet (#377).");
+        {
+            var options = new RabbitMQTransportOptions();
+            bus.GetSection("RabbitMQ").Bind(options);
+            return new RabbitMQMessageTransport(options, services.GetService<ILogger<RabbitMQMessageTransport>>());
+        }
 
         return new UnavailableMessageTransport(provider, $"'{provider}' is not a bus provider. Choose Mock, Kafka or RabbitMQ.");
     }

@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using EsbDemo.Transport;
 using EsbDemo.Transport.Kafka;
 using EsbDemo.Transport.Mock;
+using EsbDemo.Transport.RabbitMQ;
 using EsbDemo.Web.Services;
 using Microsoft.Extensions.Configuration;
 
@@ -98,7 +99,6 @@ public sealed class BusSettingsTests : IDisposable
     [Theory]
     [InlineData(null, typeof(MockMessageTransport), "Mock")]
     [InlineData("mock", typeof(MockMessageTransport), "Mock")]
-    [InlineData("rabbitmq", typeof(UnavailableMessageTransport), "RabbitMQ")]
     [InlineData("Carrier Pigeon", typeof(UnavailableMessageTransport), "Carrier Pigeon")]
     public async Task The_provider_setting_picks_the_transport(string? provider, Type expected, string name)
     {
@@ -130,6 +130,33 @@ public sealed class BusSettingsTests : IDisposable
         (
             ("broker-1:9092,broker-2:9092", "demo.", "esbdemo.", TimeSpan.FromHours(2), "SASL_SSL"),
             (kafka.Options.BootstrapServers, kafka.Options.TopicPrefix, kafka.Options.ConsumerGroupPrefix, kafka.Options.Retention, kafka.Options.Settings["security.protocol"])
+        );
+    }
+
+
+
+    [Fact]
+    public async Task RabbitMQ_is_created_with_the_settings_of_the_RabbitMQ_section_and_not_started()
+    {
+        var bus = Configuration
+        (
+            ("Provider", "rabbitmq"),
+            ("RabbitMQ:Host", "broker-1"),
+            ("RabbitMQ:Port", "5551"),
+            ("RabbitMQ:VirtualHost", "demo"),
+            ("RabbitMQ:UserName", "esb"),
+            ("RabbitMQ:UseTls", "true"),
+            ("RabbitMQ:Retention", "02:00:00")
+        );
+
+        await using var transport = BusProviders.Create(bus, new ServiceCollection().AddLogging().BuildServiceProvider());
+
+        var rabbit = Assert.IsType<RabbitMQMessageTransport>(transport);
+        Assert.Equal("RabbitMQ", rabbit.Name);
+        Assert.Equal
+        (
+            ("broker-1", 5551, "demo", "esb", true, "esbdemo.", TimeSpan.FromHours(2)),
+            (rabbit.Options.Host, rabbit.Options.Port, rabbit.Options.VirtualHost, rabbit.Options.UserName, rabbit.Options.UseTls, rabbit.Options.StreamPrefix, rabbit.Options.Retention)
         );
     }
 

@@ -19,7 +19,7 @@ public sealed class ProgramBusTests : IDisposable
     {
         var path = Path.Combine(_folder, "bus-settings.json");
         Directory.CreateDirectory(_folder);
-        await File.WriteAllTextAsync(path, """{ "Bus": { "Provider": "RabbitMQ" } }""");
+        await File.WriteAllTextAsync(path, """{ "Bus": { "Provider": "Carrier Pigeon" } }""");
         await using var factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(b => b.UseSetting(EsbDemo.Web.Services.BusSettingsStore.PathKey, path));
         using var client = factory.CreateClient();
@@ -29,7 +29,7 @@ public sealed class ProgramBusTests : IDisposable
 
         var monitor = factory.Services.GetRequiredService<EsbDemo.Web.Services.MonitorService>();
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(("RabbitMQ", false), (monitor.SelectedBus, monitor.IsBusAvailable));
-        Assert.Contains("The RabbitMQ Streams bus is unavailable: RabbitMQ Streams support is not built yet (#377).", html, StringComparison.Ordinal);
+        Assert.Equal(("Carrier Pigeon", false), (monitor.SelectedBus, monitor.IsBusAvailable));
+        Assert.Contains("The Carrier Pigeon bus is unavailable: 'Carrier Pigeon' is not a bus provider. Choose Mock, Kafka or RabbitMQ.", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
     }
 }
