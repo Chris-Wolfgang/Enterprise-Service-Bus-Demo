@@ -37,7 +37,8 @@ jobs:
   sourcelink:
     name: Verify SourceLink
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Room for the retries below.
+    timeout-minutes: 20
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,10 +103,49 @@ jobs:
             echo "::notice::No src project targets net10.0 - no PDBs to verify; skipping."
             exit 0
           fi
+          # The tool downloads every source file from raw.githubusercontent.com, which answers
+          # 429 or 503 for some of them under load. Only those files are downloaded again and
+          # compared with the checksum the tool printed: testing the whole PDB again would need
+          # every file to succeed at once. Any other error is a real SourceLink failure.
+          retry_overloaded() {
+            local output=$1 reported pending hash url
+            reported=$(sed -n 's/^\([0-9][0-9]*\) Documents with errors:.*/\1/p' <<<"$output")
+            pending=$(awk '
+              $2 == "sha256" { hash = $1; url = "" }
+              /^https:/ { url = $1 }
+              /^error: url failed (TooManyRequests|ServiceUnavailable)/ { if (hash != "" && url != "") print hash, url; hash = ""; url = "" }
+            ' <<<"$output")
+            if [ -z "$reported" ] || [ "$(grep -c . <<<"$pending")" -ne "$reported" ]; then
+              return 1
+            fi
+            echo "GitHub was overloaded for $reported file(s); downloading them again."
+            while read -r hash url; do
+              if ! curl -fsSL --retry 7 --retry-max-time 180 -o "$RUNNER_TEMP/source" "$url"; then
+                echo "::error::GitHub still could not serve $url"
+                return 1
+              fi
+              if ! echo "$hash  $RUNNER_TEMP/source" | sha256sum --check --status; then
+                echo "::error::$url does not match the checksum in the PDB."
+                return 1
+              fi
+            done <<<"$pending"
+          }
+
+          declare -A verified
           failed=0
           for pdb in "${pdbs[@]}"; do
+            # A referenced project's PDB is copied to every output folder; test it once.
+            copy=$(sha256sum "$pdb" | cut -d' ' -f1)
+            if [ -n "${verified[$copy]:-}" ]; then
+              echo "== skip $pdb (same file as ${verified[$copy]}) =="
+              continue
+            fi
+            verified[$copy]=$pdb
             echo "== sourcelink test $pdb =="
-            if ! dotnet sourcelink test "$pdb"; then
+            rc=0
+            output=$(dotnet sourcelink test "$pdb" 2>&1) || rc=$?
+            printf '%s\n' "$output"
+            if [ "$rc" -ne 0 ] && ! retry_overloaded "$output"; then
               echo "::error::SourceLink verification failed for $pdb — a debugger would fall back to decompiled source."
               failed=1
             fi

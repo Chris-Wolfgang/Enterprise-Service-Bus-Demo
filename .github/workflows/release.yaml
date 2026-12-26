@@ -21,9 +21,14 @@ env:
   # Minimum line coverage for TEST assemblies (anything under tests/).
   # Kept in sync with pr.yaml — see the note there.
   CODECOV_TEST_MINIMUM: 100
+  # src assemblies covered only by *.Tests.Integration.* projects, which need a real
+  # broker in Docker. validate-release (Windows) reports them without gating them;
+  # broker-tests (Linux) runs those projects and gates them. Kept in sync with pr.yaml.
+  INTEGRATION_COVERED_MODULES: "EsbDemo.Transport.Kafka EsbDemo.Transport.RabbitMQ"
 
 jobs:
-  # Streamlined validation: All frameworks, Windows only
+  # Streamlined validation: All frameworks, Windows only. The broker integration tests
+  # run in broker-tests, on Linux.
   validate-release:
     name: Validate Release Build
     runs-on: windows-latest
@@ -131,6 +136,13 @@ jobs:
           }
 
           foreach ($testProj in $testProjects) {
+            # As on pr.yaml's Stage 2: Windows runners cannot run the Linux containers
+            # these suites start. The broker-tests job runs and coverage-gates them.
+            if ($testProj.Name -like '*.Tests.Integration.*') {
+              Write-Host "::notice::$($testProj.Name) needs Linux containers: it runs in the broker-tests job."
+              continue
+            }
+
             Write-Host "==========================================" -ForegroundColor Cyan
             Write-Host "Testing project: $($testProj.Name)" -ForegroundColor Cyan
             Write-Host "==========================================" -ForegroundColor Cyan
@@ -348,6 +360,10 @@ jobs:
               $coverage = [decimal]$matches[2]
 
               $isTest  = $testAssemblies -contains $module
+              if (-not $isTest -and (($env:INTEGRATION_COVERED_MODULES -split '\s+') -contains $module)) {
+                Write-Host "Skipping src module: '$module' - Coverage: ${coverage}% (covered by integration tests, gated in broker-tests)"
+                continue
+              }
               $applies = if ($isTest) { $testThreshold } else { $threshold }
               $kind    = if ($isTest) { "test" } else { "src" }
 
@@ -389,10 +405,103 @@ jobs:
           name: release-coverage
           path: CoverageReport/
 
+  # The broker integration tests, on Linux because they start brokers in Docker. Nothing
+  # is packed, published or documented before they pass.
+  broker-tests:
+    name: Broker Integration Tests
+    runs-on: ubuntu-latest
+    if: github.repository != 'Chris-Wolfgang/repo-template'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Run the integration tests with coverage
+        shell: bash
+        run: |
+          mapfile -t projects < <(find tests -name '*.Tests.Integration*.csproj' | sort)
+          if [ "${#projects[@]}" -eq 0 ]; then
+            echo "::error::No *.Tests.Integration project found, but INTEGRATION_COVERED_MODULES relies on them."
+            exit 1
+          fi
+
+          for project in "${projects[@]}"; do
+            echo "Testing $project"
+            log="$RUNNER_TEMP/broker-tests.log"
+            dotnet test "$project" \
+              --configuration Release \
+              --settings coverlet.runsettings \
+              --collect:"XPlat Code Coverage" \
+              --results-directory ./TestResults \
+              --logger "console;verbosity=minimal" 2>&1 | tee "$log"
+
+            # `dotnet test` exits 0 when it finds no tests, so check its summary too.
+            if grep -q 'No test is available' "$log" || ! grep -qiE 'total( tests)?:[[:space:]]*[1-9]' "$log"; then
+              echo "::error::Zero tests ran for $project."
+              exit 1
+            fi
+          done
+
+      - name: Verify coverage threshold
+        shell: bash
+        run: |
+          dotnet tool restore
+          dotnet reportgenerator \
+            -reports:"TestResults/**/coverage.cobertura.xml" \
+            -targetdir:CoverageReport \
+            -reporttypes:"TextSummary;Html"
+          cat CoverageReport/Summary.txt
+
+          # Gate the modules only these tests cover, and the test assemblies themselves.
+          # Every one must have a row: a missing row means its tests did not load it.
+          failed=0
+          check() {
+            local module="$1" minimum="$2" percent
+            percent=$(awk -v m="$module" '$1 == m { gsub("%", "", $NF); print $NF }' CoverageReport/Summary.txt)
+            if [ -z "$percent" ]; then
+              echo "::error::No coverage row for $module."
+              failed=1
+            elif awk -v p="$percent" -v t="$minimum" 'BEGIN { exit !(p < t) }'; then
+              echo "::error::$module is at ${percent}% line coverage, below ${minimum}%."
+              failed=1
+            else
+              echo "$module: ${percent}% (minimum ${minimum}%)"
+            fi
+          }
+
+          for module in $INTEGRATION_COVERED_MODULES; do
+            # A provider may be listed before its project is merged: pr.yaml has to list
+            # it first, or that pull request could not pass Stages 2 and 3.
+            if ! find src -name "$module.csproj" | grep -q .; then
+              echo "::notice::$module has no project under src/ yet: nothing to gate."
+              continue
+            fi
+            check "$module" "$CODECOV_MINIMUM"
+          done
+          while IFS= read -r project; do
+            check "$(basename "$project" .csproj)" "$CODECOV_TEST_MINIMUM"
+          done < <(find tests -name '*.Tests.Integration*.csproj' | sort)
+          exit "$failed"
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-broker-coverage
+          path: CoverageReport/
+
   # Pack and validate NuGet package
   pack-and-validate:
     name: Pack & Validate NuGet
-    needs: validate-release
+    needs: [validate-release, broker-tests]
     runs-on: windows-latest
     outputs:
       has-packages: ${{ steps.check-packages.outputs.has-packages }}
@@ -859,7 +968,7 @@ jobs:
   # checks exactly what ships.
   plan-apps:
     name: Read the App List
-    needs: validate-release
+    needs: [validate-release, broker-tests]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1101,7 +1210,7 @@ jobs:
   # Note: reusable workflow jobs called via `uses:` do not require `runs-on` in the caller
   trigger-docs:
     name: Build & Deploy Documentation
-    needs: validate-release
+    needs: [validate-release, broker-tests]
     permissions:
       contents: write  # Required by docfx.yaml to push to gh-pages branch
     # GitHub's `$/` self-repository syntax is preferred here, but actionlint
