@@ -7,7 +7,7 @@ using System.Globalization;
 namespace EsbDemo.Transport.Tests.Contract;
 
 // Compiled into every transport test project (see the <Compile Include> link in each csproj), so
-// each provider runs the same suite: the Mock in EsbDemo.Transport.Tests.Unit, real brokers in
+// each provider runs the same suite: the in-memory transport in EsbDemo.Transport.Tests.Unit, real brokers in
 // their integration test projects.
 
 /// <summary>

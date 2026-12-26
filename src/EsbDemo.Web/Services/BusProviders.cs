@@ -1,6 +1,5 @@
 using EsbDemo.Transport;
 using EsbDemo.Transport.Kafka;
-using EsbDemo.Transport.Mock;
 using EsbDemo.Transport.RabbitMQ;
 
 namespace EsbDemo.Web.Services;
@@ -10,12 +9,7 @@ namespace EsbDemo.Web.Services;
 /// </summary>
 public static class BusProviders
 {
-    /// <summary>The in-memory provider, the default.</summary>
-    public const string Mock = "Mock";
-
-
-
-    /// <summary>Apache Kafka.</summary>
+    /// <summary>Apache Kafka, the default.</summary>
     public const string Kafka = "Kafka";
 
 
@@ -30,7 +24,6 @@ public static class BusProviders
     /// </summary>
     public static IReadOnlyList<(string Name, string Label)> All { get; } =
     [
-        (Mock, "Mock In-Memory"),
         (Kafka, "Apache Kafka"),
         (RabbitMQ, "RabbitMQ Streams")
     ];
@@ -48,7 +41,7 @@ public static class BusProviders
 
 
     /// <summary>
-    /// Creates the transport for the provider named by <c>Bus:Provider</c> (<see cref="Mock"/> when it is not set).
+    /// Creates the transport for the provider named by <c>Bus:Provider</c> (<see cref="Kafka"/> when it is not set).
     /// </summary>
     /// <remarks>
     /// An unknown name gets a transport that fails to start with a message saying so, so the app
@@ -67,10 +60,7 @@ public static class BusProviders
 
         var provider = bus["Provider"];
         if (string.IsNullOrWhiteSpace(provider))
-            provider = Mock;
-
-        if (string.Equals(provider, Mock, StringComparison.OrdinalIgnoreCase))
-            return new MockMessageTransport();
+            provider = Kafka;
 
         if (string.Equals(provider, Kafka, StringComparison.OrdinalIgnoreCase))
         {
@@ -86,6 +76,6 @@ public static class BusProviders
             return new RabbitMQMessageTransport(options, services.GetService<ILogger<RabbitMQMessageTransport>>());
         }
 
-        return new UnavailableMessageTransport(provider, $"'{provider}' is not a bus provider. Choose Mock, Kafka or RabbitMQ.");
+        return new UnavailableMessageTransport(provider, $"'{provider}' is not a bus provider. Choose Kafka or RabbitMQ.");
     }
 }

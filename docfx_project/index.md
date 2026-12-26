@@ -14,7 +14,7 @@ An interactive demo of how an ESB can help your organization connect various sys
 
 ## About the demo
 
-A Blazor Server application in which six simulated systems (CRM, ERP, eCommerce, WMS, Customer Portal and Data Warehouse) exchange messages over an in-memory bus. A change made in one system is published on a topic, every subscribing system updates its own data, systems can be taken offline to see messages queue, and a monitor logs every message.
+A Blazor Server application in which six simulated systems (CRM, ERP, eCommerce, WMS, Customer Portal and Data Warehouse) exchange messages over a message broker, Apache Kafka or RabbitMQ Streams. A change made in one system is published on a topic, every subscribing system updates its own data, systems can be taken offline to see messages queue, and a monitor logs every message.
 
 This is an application, not a library: nothing is published as a NuGet package.
 

@@ -3,7 +3,6 @@ using System.Globalization;
 using EsbDemo.Core.Config;
 using EsbDemo.Core.Services;
 using EsbDemo.Transport;
-using EsbDemo.Transport.Mock;
 using EsbDemo.Web.Connectors;
 using EsbDemo.Web.Models;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -66,7 +65,7 @@ public sealed partial class MonitorService
     private long _resetSequence;
 
     // Set while this thread holds _gate and is publishing or bringing an app online. A transport
-    // that delivers on the calling thread (the Mock) re-enters OnMessageReceived, which adds its
+    // that delivers on the calling thread re-enters OnMessageReceived, which adds its
     // handler calls here, so they run, and OnChanged is raised, once, after the lock is released.
     private List<HandlerCall>? _deliveryBatch;
 
@@ -101,7 +100,7 @@ public sealed partial class MonitorService
     private int _busGeneration;
 
     /// <summary>
-    /// Gets the name of the bus provider in use, such as <c>Mock</c> or <c>Kafka</c>. It is chosen at
+    /// Gets the name of the bus provider in use, such as <c>Kafka</c> or <c>RabbitMQ</c>. It is chosen at
     /// startup and does not change while the app runs.
     /// </summary>
     public string SelectedBus => _transport.Name;
@@ -250,45 +249,6 @@ public sealed partial class MonitorService
             ];
         }
     }
-
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="MonitorService"/> class and sets every configured
-    /// app to its <see cref="AppConfig.DefaultOnline"/> status.
-    /// </summary>
-    /// <param name="config">The app and topic configuration, which must already be loaded.</param>
-    public MonitorService(ConfigService config)
-        : this(config, TimeProvider.System, NullLogger<MonitorService>.Instance)
-    {
-    }
-
-
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="MonitorService"/> class with the clock that
-    /// timestamps entries and drives the auto-response and account-creation delays. Tests pass a
-    /// fake clock so those delays don't need real waiting.
-    /// </summary>
-    /// <param name="config">The app and topic configuration, which must already be loaded.</param>
-    /// <param name="timeProvider">The clock to use.</param>
-    internal MonitorService(ConfigService config, TimeProvider timeProvider)
-        : this(config, timeProvider, NullLogger<MonitorService>.Instance)
-    {
-    }
-
-
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="MonitorService"/> class with a clock and a logger.
-    /// </summary>
-    /// <param name="config">The app and topic configuration, which must already be loaded.</param>
-    /// <param name="timeProvider">The clock to use.</param>
-    /// <param name="logger">Receives faults from connector handlers, auto-responses and timeouts.</param>
-    internal MonitorService(ConfigService config, TimeProvider timeProvider, ILogger<MonitorService> logger)
-        : this(config, new MockMessageTransport(new ConfigSubscriptions(config)), timeProvider, logger)
-    {
-    }
-
 
 
     /// <summary>

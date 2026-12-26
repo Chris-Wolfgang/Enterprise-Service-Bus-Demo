@@ -16,7 +16,7 @@ dotnet run --project src/EsbDemo.Web
 
 Open the URL printed in the console (by default `http://localhost:5281`).
 
-The demo runs on an in-memory bus. To run it on Kafka or RabbitMQ Streams, see [Running the demo on a real message broker](https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/blob/main/docs/BROKERS.md).
+The demo needs a message broker: start Kafka, the default, with `docker compose --profile kafka up -d --wait` before you run the app. For RabbitMQ Streams or a broker you already have, see [Running the demo on a real message broker](https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/blob/main/docs/BROKERS.md).
 
 ## Try it
 

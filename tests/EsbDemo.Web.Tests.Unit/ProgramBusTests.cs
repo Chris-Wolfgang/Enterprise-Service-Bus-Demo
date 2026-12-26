@@ -30,6 +30,6 @@ public sealed class ProgramBusTests : IDisposable
         var monitor = factory.Services.GetRequiredService<EsbDemo.Web.Services.MonitorService>();
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(("Carrier Pigeon", false), (monitor.SelectedBus, monitor.IsBusAvailable));
-        Assert.Contains("The Carrier Pigeon bus is unavailable: 'Carrier Pigeon' is not a bus provider. Choose Mock, Kafka or RabbitMQ.", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
+        Assert.Contains("The Carrier Pigeon bus is unavailable: 'Carrier Pigeon' is not a bus provider. Choose Kafka or RabbitMQ.", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
     }
 }
