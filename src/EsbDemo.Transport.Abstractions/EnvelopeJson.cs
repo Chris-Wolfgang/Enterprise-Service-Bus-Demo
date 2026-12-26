@@ -1,9 +1,9 @@
 using System.Text.Json;
 
-namespace EsbDemo.Transport.Kafka;
+namespace EsbDemo.Transport;
 
 /// <summary>
-/// Writes an envelope as the JSON value of a Kafka message, and reads it back.
+/// Writes an envelope as the JSON a broker message carries, and reads it back.
 /// </summary>
 internal static class EnvelopeJson
 {

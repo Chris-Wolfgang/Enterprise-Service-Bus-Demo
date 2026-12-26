@@ -9,8 +9,8 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace EsbDemo.Tests.Recovery;
 
-// Compiled into EsbDemo.Web.Tests.Unit (on the Mock) and into the Kafka integration tests (on a real
-// broker), so the demo's crash and recovery is proven on both.
+// Compiled into EsbDemo.Web.Tests.Unit (on the Mock) and into the broker integration tests (on a real
+// broker), so the demo's crash and recovery is proven on each.
 
 /// <summary>
 /// The ERP is backed up, takes more orders and customers, crashes back to the backup, and is

@@ -1,4 +1,4 @@
-namespace EsbDemo.Transport.Kafka.Tests.Integration;
+namespace EsbDemo.Transport.Tests.Unit;
 
 /// <summary>The JSON form of an envelope; no broker needed.</summary>
 public sealed class EnvelopeJsonTests
