@@ -218,7 +218,7 @@ public sealed class Properties
             (
                 (topic, source, fields) =>
                 {
-                    var sut = new MonitorService(config, new FakeTimeProvider());
+                    var sut = TestMonitor.Create(config, new FakeTimeProvider());
                     var handled = new List<(string App, Dictionary<string, string> Fields)>();
                     foreach (var app in config.Apps)
                     {
@@ -258,7 +258,7 @@ public sealed class Properties
                 (name, email, phone) =>
                 {
                     var time = new FakeTimeProvider();
-                    var sut = new MonitorService(config, time);
+                    var sut = TestMonitor.Create(config, time);
                     var fields = new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = name, ["Email"] = email, ["Phone"] = phone };
 
                     sut.Publish("account.create", "CRM", "corr", fields, isUserInitiated: true);

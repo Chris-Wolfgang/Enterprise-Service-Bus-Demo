@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using EsbDemo.Transport;
 using EsbDemo.Transport.Kafka;
-using EsbDemo.Transport.Mock;
 using EsbDemo.Transport.RabbitMQ;
 using EsbDemo.Web.Services;
 using Microsoft.Extensions.Configuration;
@@ -50,14 +49,14 @@ public sealed class BusSettingsTests : IDisposable
     public async Task Saving_creates_the_folder_and_replaces_a_file_that_is_not_a_settings_object()
     {
         var path = Path.Combine(_folder, "a", "bus-settings.json");
-        var sut = new BusSettingsStore(path, savedProvider: "Mock");
-        Assert.Equal("Mock", sut.SavedProvider);
+        var sut = new BusSettingsStore(path, savedProvider: "Kafka");
+        Assert.Equal("Kafka", sut.SavedProvider);
 
         await sut.SaveAsync("RabbitMQ");
         await File.WriteAllTextAsync(path, "not json");
         await sut.SaveAsync("Kafka");
         await File.WriteAllTextAsync(path, """{ "Bus": "flat" }""");
-        await sut.SaveAsync("Mock");
+        await sut.SaveAsync("RabbitMQ");
         await File.WriteAllTextAsync(path, "[1]");
         await sut.SaveAsync("Kafka");
 
@@ -97,8 +96,8 @@ public sealed class BusSettingsTests : IDisposable
 
 
     [Theory]
-    [InlineData(null, typeof(MockMessageTransport), "Mock")]
-    [InlineData("mock", typeof(MockMessageTransport), "Mock")]
+    [InlineData(null, typeof(KafkaMessageTransport), "Kafka")]
+    [InlineData(" ", typeof(KafkaMessageTransport), "Kafka")]
     [InlineData("Carrier Pigeon", typeof(UnavailableMessageTransport), "Carrier Pigeon")]
     public async Task The_provider_setting_picks_the_transport(string? provider, Type expected, string name)
     {
@@ -186,7 +185,7 @@ public sealed class BusSettingsTests : IDisposable
     [Fact]
     public void Each_provider_has_a_label_and_an_unknown_one_shows_its_name()
     {
-        Assert.Equal(new[] { "Mock", "Kafka", "RabbitMQ" }, BusProviders.All.Select(p => p.Name));
+        Assert.Equal(new[] { "Kafka", "RabbitMQ" }, BusProviders.All.Select(p => p.Name));
         Assert.Equal("Apache Kafka", BusProviders.LabelOf("kafka"));
         Assert.Equal("Carrier Pigeon", BusProviders.LabelOf("Carrier Pigeon"));
     }
@@ -201,7 +200,7 @@ public sealed class BusSettingsTests : IDisposable
         await File.WriteAllTextAsync(path, """{ "Bus": { "Provider": "Kafka" } }""");
         var configuration = new ConfigurationManager();
         configuration[BusSettingsStore.PathKey] = path;
-        configuration["Bus:Provider"] = "Mock";
+        configuration["Bus:Provider"] = "RabbitMQ";
         using var warnings = new StringWriter();
 
         var sut = await BusSettingsStore.LoadAsync(configuration, warnings);

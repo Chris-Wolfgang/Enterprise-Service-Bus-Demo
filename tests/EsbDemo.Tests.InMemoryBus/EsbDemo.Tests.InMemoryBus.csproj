@@ -3,12 +3,13 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- Part of a demo application, not a library: nothing here is published to NuGet. -->
     <IsPackable>false</IsPackable>
+    <!-- A test double shared by the test projects, with no tests of its own. -->
+    <IsTestProject>false</IsTestProject>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\EsbDemo.Transport.Abstractions\EsbDemo.Transport.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\EsbDemo.Transport.Abstractions\EsbDemo.Transport.Abstractions.csproj" />
   </ItemGroup>
 
 </Project>

@@ -125,7 +125,7 @@ internal sealed class ConnectorHarness : IDisposable
         }
 
         var time = new FakeTimeProvider();
-        var monitor = new MonitorService(await ShippedConfig.LoadAsync(), time);
+        var monitor = TestMonitor.Create(await ShippedConfig.LoadAsync(), time);
         return new ConnectorHarness(services, monitor, time);
     }
 

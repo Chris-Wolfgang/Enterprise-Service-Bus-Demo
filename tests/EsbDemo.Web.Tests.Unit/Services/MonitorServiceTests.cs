@@ -20,7 +20,7 @@ public sealed class MonitorServiceTests
     private static async Task<(MonitorService Sut, FakeTimeProvider Time)> CreateAsync()
     {
         var time = new FakeTimeProvider();
-        return (new MonitorService(await ShippedConfig.LoadAsync(), time), time);
+        return (TestMonitor.Create(await ShippedConfig.LoadAsync(), time), time);
     }
 
 
@@ -51,18 +51,6 @@ public sealed class MonitorServiceTests
 
 
     [Fact]
-    public void MonitorService_public_constructor_when_called_uses_the_system_clock_and_the_mock_bus()
-    {
-        var sut = new MonitorService(new ConfigService(new FakeWebHostEnvironment(AppContext.BaseDirectory)));
-
-        Assert.Equal("Mock", sut.SelectedBus);
-        Assert.Empty(sut.GetEntries());
-        Assert.Empty(sut.GetAccounts());
-    }
-
-
-
-    [Fact]
     public async Task MonitorService_when_an_app_defaults_offline_starts_it_offline()
     {
         var config = await TestConfig.LoadAsync
@@ -71,7 +59,7 @@ public sealed class MonitorServiceTests
             "[]"
         );
 
-        var sut = new MonitorService(config, new FakeTimeProvider());
+        var sut = TestMonitor.Create(config, new FakeTimeProvider());
 
         Assert.False(sut.IsOnline("Sleepy"));
         Assert.True(sut.IsOnline("Awake"));
@@ -137,7 +125,7 @@ public sealed class MonitorServiceTests
     public async Task Publish_when_config_loaded_after_construction_still_queues_for_offline_apps()
     {
         var config = new ConfigService(new FakeWebHostEnvironment(AppContext.BaseDirectory));
-        var sut = new MonitorService(config, new FakeTimeProvider());
+        var sut = TestMonitor.Create(config, new FakeTimeProvider());
         await config.LoadAsync();
         sut.SetOnline("ERP", online: false);
 
@@ -437,7 +425,7 @@ public sealed class MonitorServiceTests
             "[]"
         );
         var time = new FakeTimeProvider();
-        var sut = new MonitorService(config, time);
+        var sut = TestMonitor.Create(config, time);
 
         sut.Publish("ping", "Tester", "p-1", Fields(("A", "1")), isUserInitiated: true);
         sut.Publish("ping2", "Tester", "p-2", Fields(("A", "2")), isUserInitiated: true);
@@ -532,7 +520,7 @@ public sealed class MonitorServiceTests
             "[]"
         );
         var time = new FakeTimeProvider();
-        var sut = new MonitorService(config, time);
+        var sut = TestMonitor.Create(config, time);
         sut.SetOnline("Echo", online: false);
 
         sut.Publish("ping", "Echo", "p-1", Fields(("A", "1")), isUserInitiated: true);
@@ -788,7 +776,7 @@ public sealed class MonitorServiceTests
         sut.ResetLog();
         time.Advance(MonitorService.AccountCreateTimeout);
 
-        Assert.Equal("Mock", sut.SelectedBus);
+        Assert.Equal("Kafka", sut.SelectedBus);
         Assert.Empty(sut.GetEntries());
         Assert.Empty(sut.GetAccounts());
         Assert.Equal(0, sut.GetQueuedCount("ERP"));
@@ -937,7 +925,7 @@ public sealed class MonitorServiceTests
     public async Task Publish_when_a_handler_throws_synchronously_still_delivers_to_the_other_subscribers_and_logs_the_fault()
     {
         var logger = new FakeLogger<MonitorService>();
-        var sut = new MonitorService(await ShippedConfig.LoadAsync(), new FakeTimeProvider(), logger);
+        var sut = TestMonitor.Create(await ShippedConfig.LoadAsync(), new FakeTimeProvider(), logger);
         var warehouseCalls = 0;
         sut.RegisterHandler("CRM", (_, _) => throw new InvalidOperationException("CRM is broken"));
         sut.RegisterHandler("Data Warehouse", (_, _) => { warehouseCalls++; return Task.CompletedTask; });
@@ -977,7 +965,7 @@ public sealed class MonitorServiceTests
     public async Task PublishAndApplyAsync_when_the_source_handler_faults_logs_it_and_still_publishes()
     {
         var logger = new FakeLogger<MonitorService>();
-        var sut = new MonitorService(await ShippedConfig.LoadAsync(), new FakeTimeProvider(), logger);
+        var sut = TestMonitor.Create(await ShippedConfig.LoadAsync(), new FakeTimeProvider(), logger);
         sut.RegisterHandler("CRM", (_, _) => Task.FromException(new InvalidOperationException("CRM save failed")));
 
         await sut.PublishAndApplyAsync("account.updated", "CRM", "u-1", Fields(("CustomerId", "CUST0001"), ("Name", "Acme")));
@@ -1007,7 +995,7 @@ public sealed class MonitorServiceTests
     public async Task Publish_when_an_OnChanged_subscriber_throws_still_notifies_the_others_and_logs_the_fault()
     {
         var logger = new FakeLogger<MonitorService>();
-        var sut = new MonitorService(await ShippedConfig.LoadAsync(), new FakeTimeProvider(), logger);
+        var sut = TestMonitor.Create(await ShippedConfig.LoadAsync(), new FakeTimeProvider(), logger);
         var laterCalls = 0;
         sut.OnChanged += (_, _) => throw new InvalidOperationException("UI is broken");
         sut.OnChanged += (_, _) => laterCalls++;
@@ -1026,7 +1014,7 @@ public sealed class MonitorServiceTests
     public async Task SetOnline_when_a_flushed_handler_faults_asynchronously_logs_the_fault()
     {
         var logger = new FakeLogger<MonitorService>();
-        var sut = new MonitorService(await ShippedConfig.LoadAsync(), new FakeTimeProvider(), logger);
+        var sut = TestMonitor.Create(await ShippedConfig.LoadAsync(), new FakeTimeProvider(), logger);
         sut.RegisterHandler("ERP", (_, _) => Task.FromException(new InvalidOperationException("ERP save failed")));
         sut.SetOnline("ERP", online: false);
         sut.Publish("account.updated", "CRM", "c-1", Fields(("CustomerId", "CUST0001")));
@@ -1089,7 +1077,7 @@ public sealed class MonitorServiceTests
             "[]"
         );
         var time = new FakeTimeProvider();
-        var sut = new MonitorService(config, time);
+        var sut = TestMonitor.Create(config, time);
         sut.SetOnline("Billing", online: false);
 
         sut.Publish("account.create", "Front", "corr-1", Fields(("Name", "Acme")), isUserInitiated: true);
@@ -1110,7 +1098,7 @@ public sealed class MonitorServiceTests
     {
         var config = await TestConfig.LoadAsync("""[ { "name": "Front", "publishes": [ "account.create" ] } ]""", "[]");
         var time = new FakeTimeProvider();
-        var sut = new MonitorService(config, time);
+        var sut = TestMonitor.Create(config, time);
 
         sut.Publish("account.create", "Front", "corr-1", Fields(("Name", "Acme")), isUserInitiated: true);
         time.Advance(MonitorService.AccountCreateTimeout);
@@ -1138,7 +1126,7 @@ public sealed class MonitorServiceTests
             """,
             "[]"
         );
-        var sut = new MonitorService(config, new FakeTimeProvider());
+        var sut = TestMonitor.Create(config, new FakeTimeProvider());
 
         sut.Publish("account.created", "ERP", "CUST0099", Fields(("CustomerId", "CUST0099"), ("Name", "New Co")));
 

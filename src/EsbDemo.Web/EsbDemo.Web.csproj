@@ -14,7 +14,6 @@
     <ProjectReference Include="..\EsbDemo.Core\EsbDemo.Core.csproj" />
     <ProjectReference Include="..\EsbDemo.Transport.Abstractions\EsbDemo.Transport.Abstractions.csproj" />
     <ProjectReference Include="..\EsbDemo.Transport.Kafka\EsbDemo.Transport.Kafka.csproj" />
-    <ProjectReference Include="..\EsbDemo.Transport.Mock\EsbDemo.Transport.Mock.csproj" />
     <ProjectReference Include="..\EsbDemo.Transport.RabbitMQ\EsbDemo.Transport.RabbitMQ.csproj" />
   </ItemGroup>
 
