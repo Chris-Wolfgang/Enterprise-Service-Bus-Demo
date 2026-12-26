@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
@@ -316,10 +315,11 @@ public sealed partial class RabbitMQMessageTransport : IMessageTransport
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_options.Timeout);
+        var deadlineToken = deadline.Token;
         try
         {
-            await Task.WhenAll(consumers.Select(c => c.StopAsync(deadline.Token))).WaitAsync(deadline.Token).ConfigureAwait(false);
-            await Task.WhenAll(producers.Select(CloseAsync)).WaitAsync(deadline.Token).ConfigureAwait(false);
+            await Task.WhenAll(consumers.Select(c => c.StopAsync(deadlineToken))).WaitAsync(deadlineToken).ConfigureAwait(false);
+            await Task.WhenAll(producers.Select(CloseAsync)).WaitAsync(deadlineToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -350,6 +350,8 @@ public sealed partial class RabbitMQMessageTransport : IMessageTransport
 
         if (system is not null)
             await system.Close().ConfigureAwait(false);
+
+        _stop.Dispose();
     }
 
 
@@ -401,7 +403,8 @@ public sealed partial class RabbitMQMessageTransport : IMessageTransport
             if (!_producers.TryGetValue(topic, out var producer) || producer.IsFaulted)
             {
                 var system = _system!;
-                producer = Task.Run(() => CreateProducerAsync(system, topic));
+                // Stopping closes every producer, so a creation always runs to its end.
+                producer = Task.Run(() => CreateProducerAsync(system, topic), CancellationToken.None);
                 _producers[topic] = producer;
             }
 
@@ -555,7 +558,11 @@ public sealed partial class RabbitMQMessageTransport : IMessageTransport
         var config = new RawConsumerConfig(StreamName(topic))
         {
             OffsetSpec = new OffsetTypeOffset((ulong)from),
-            ConnectionClosedHandler = reason => Task.FromResult(done.TrySetException(new IOException($"The connection to RabbitMQ closed: {reason}"))),
+            ConnectionClosedHandler = reason =>
+            {
+                done.TrySetException(new IOException($"The connection to RabbitMQ closed: {reason}"));
+                return Task.CompletedTask;
+            },
             MessageHandler = (_, context, message) =>
             {
                 if (!done.Task.IsCompleted && !onMessage(context, message))
@@ -655,16 +662,11 @@ public sealed partial class RabbitMQMessageTransport : IMessageTransport
 
 
 
-        public void Pause() => _paused ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Pause() => Interlocked.CompareExchange(ref _paused, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), comparand: null);
 
 
 
-        public void Resume()
-        {
-            var paused = _paused;
-            _paused = null;
-            paused?.TrySetResult();
-        }
+        public void Resume() => Interlocked.Exchange(ref _paused, value: null)?.TrySetResult();
 
 
 

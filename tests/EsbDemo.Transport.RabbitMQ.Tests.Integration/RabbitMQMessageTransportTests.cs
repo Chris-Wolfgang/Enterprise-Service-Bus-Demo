@@ -58,6 +58,18 @@ public sealed class RabbitMQMessageTransportTests
 
 
     [Fact]
+    public async Task With_TLS_on_the_transport_does_not_connect_to_a_broker_port_without_TLS()
+    {
+        var options = _broker.NewOptions();
+        options.UseTls = true;
+        await using var sut = new RabbitMQMessageTransport(options);
+
+        await Assert.ThrowsAsync<SslException>(() => sut.StartAsync([new TransportSubscription("CRM", ["account.update"])], CancellationToken.None));
+    }
+
+
+
+    [Fact]
     public async Task A_message_that_is_not_an_envelope_is_skipped_and_logged_and_the_next_message_is_delivered()
     {
         var options = _broker.NewOptions();
@@ -74,7 +86,11 @@ public sealed class RabbitMQMessageTransportTests
         (
             new ProducerConfig(system, options.StreamPrefix + "account.update")
             {
-                ConfirmationHandler = c => Task.FromResult(confirmed.TrySetResult(c.Status))
+                ConfirmationHandler = c =>
+                {
+                    confirmed.TrySetResult(c.Status);
+                    return Task.CompletedTask;
+                }
             }
         );
         await producer.Send(new Message(Encoding.UTF8.GetBytes("not an envelope")));
