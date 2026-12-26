@@ -6,9 +6,13 @@ namespace EsbDemo.Transport.Kafka;
 public sealed class KafkaTransportOptions
 {
     /// <summary>
-    /// Gets or sets the brokers to connect to, as a comma-separated <c>host:port</c> list. Defaults to <c>localhost:9092</c>.
+    /// Gets or sets the brokers to connect to, as a comma-separated <c>host:port</c> list. Defaults to <c>127.0.0.1:9092</c>.
     /// </summary>
-    public string BootstrapServers { get; set; } = "localhost:9092";
+    /// <remarks>
+    /// The default is not <c>localhost</c>: where that resolves to IPv6 first, as on Windows, the
+    /// client spends the start timeout on <c>::1</c>, which a broker published on 127.0.0.1 never answers.
+    /// </remarks>
+    public string BootstrapServers { get; set; } = "127.0.0.1:9092";
 
 
 
