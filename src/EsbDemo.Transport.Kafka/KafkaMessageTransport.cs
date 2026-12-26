@@ -507,6 +507,9 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
         config.GroupId = _options.ConsumerGroupPrefix + "replay." + Guid.NewGuid().ToString("N");
         config.EnableAutoCommit = false;
         config.AutoOffsetReset = AutoOffsetReset.Earliest;
+        // Reports reaching the end of a partition: when the broker has deleted its last messages, no
+        // message near the end offset ever arrives to show that there is nothing more to read.
+        config.EnablePartitionEof = true;
 
         using var reader = new ConsumerBuilder<string?, string>(config).Build();
         reader.Assign(pending.Keys.Select(tp => new TopicPartitionOffset(tp, Offset.Beginning)));
@@ -519,10 +522,14 @@ public sealed partial class KafkaMessageTransport : IMessageTransport
             if (result is null)
                 continue;
 
-            if (EnvelopeJson.Deserialize(result.Message.Value) is { } envelope)
+            // Published after the end offsets were read: not part of this replay.
+            if (!pending.TryGetValue(result.TopicPartition, out var end))
+                continue;
+
+            if (!result.IsPartitionEOF && result.Offset.Value < end && EnvelopeJson.Deserialize(result.Message.Value) is { } envelope)
                 envelopes.Add(envelope);
 
-            if (result.Offset.Value + 1 >= pending[result.TopicPartition])
+            if (result.IsPartitionEOF || result.Offset.Value + 1 >= end)
                 pending.Remove(result.TopicPartition);
         }
 
