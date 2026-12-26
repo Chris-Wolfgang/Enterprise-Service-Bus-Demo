@@ -249,6 +249,11 @@ public abstract class MessageTransportContractTests
 
 
 
+    // Recent, because a broker deletes messages whose timestamp is older than its retention.
+    private static readonly DateTimeOffset FirstTimestamp = DateTimeOffset.UtcNow;
+
+
+
     /// <summary>A message with one field, numbered <paramref name="sequence"/>.</summary>
     protected static MessageEnvelope Envelope(long sequence, string topic, string source, string? correlationId = "corr") =>
         new()
@@ -262,7 +267,7 @@ public abstract class MessageTransportContractTests
                 ["N"] = sequence.ToString(CultureInfo.InvariantCulture),
                 ["Name"] = "Acme – Ünïcode"
             },
-            Timestamp = new DateTimeOffset(2026, 12, 18, 9, 30, 0, TimeSpan.Zero).AddMilliseconds(sequence),
+            Timestamp = FirstTimestamp.AddMilliseconds(sequence),
             IsUserInitiated = sequence % 2 == 1
         };
 

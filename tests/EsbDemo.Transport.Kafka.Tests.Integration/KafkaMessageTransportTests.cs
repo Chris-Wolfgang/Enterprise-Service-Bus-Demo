@@ -280,6 +280,32 @@ public sealed class KafkaMessageTransportTests
 
 
     [Fact]
+    public async Task A_replay_skips_the_messages_the_broker_no_longer_keeps_and_still_finishes()
+    {
+        var options = _broker.NewOptions();
+        await using var sut = new KafkaMessageTransport(options);
+        var replayed = new List<long>();
+        sut.MessageReceived += (_, e) => { if (e.IsReplay) lock (replayed) replayed.Add(e.Envelope.Sequence); };
+        await sut.PauseAsync("ERP", CancellationToken.None);
+        await sut.StartAsync([new TransportSubscription("ERP", ["account.create", "order.place"])], CancellationToken.None);
+        await sut.PublishAsync(Envelope(1, "account.create"), CancellationToken.None);
+        await sut.PublishAsync(Envelope(2, "order.place"), CancellationToken.None);
+        using (var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = options.BootstrapServers }).Build())
+        {
+            // What the broker does itself once the messages are older than the retention.
+            await admin.DeleteRecordsAsync([new TopicPartitionOffset(options.TopicPrefix + "account.create", 0, 1)]);
+        }
+
+        var count = await sut.ReplayAsync("ERP", 1, CancellationToken.None).WaitAsync(Timeout);
+
+        Assert.Equal(1, count);
+        Assert.Equal([2L], replayed);
+        Assert.Equal(0, await sut.GetBacklogAsync("ERP", CancellationToken.None));
+    }
+
+
+
+    [Fact]
     public async Task A_replay_to_an_app_whose_topic_was_deleted_from_the_broker_retries_until_the_startup_timeout_then_fails()
     {
         var options = OptionsThatNeverRecreateTopics();
