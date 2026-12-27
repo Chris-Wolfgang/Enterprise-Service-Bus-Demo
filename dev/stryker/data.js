@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797748683071,
+  "lastUpdate": 1798354934013,
   "repoUrl": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo",
   "entries": {
     "Mutation score": [
@@ -290,6 +290,38 @@ window.BENCHMARK_DATA = {
           {
             "name": "Mutation score (tests/EsbDemo.Web.Tests.Unit)",
             "value": 68.09,
+            "unit": "%"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Chris Wolfgang",
+            "username": "Chris-Wolfgang",
+            "email": "210299580+Chris-Wolfgang@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "712927eb2fb10b74ebc960c32affa22cd0119785",
+          "message": "fix: count a topic deleted from the Kafka broker as empty in the backlog (#400) (#401)\n\nThe offset lookup failed for all of an app's topics when the broker no longer had\none of them, after retrying until the startup timeout. A deleted topic is now\nleft out at once, and the app's other topics still count. A replay still fails\nwhen a topic is gone.\n\nCloses #400\n\nCo-authored-by: Claude Opus 5.6 <noreply@anthropic.com>",
+          "timestamp": "2026-12-26T22:54:14Z",
+          "url": "https://github.com/Chris-Wolfgang/Enterprise-Service-Bus-Demo/commit/712927eb2fb10b74ebc960c32affa22cd0119785"
+        },
+        "date": 1798354931342,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "Mutation score (tests/EsbDemo.Core.Tests.Unit)",
+            "value": 100,
+            "unit": "%"
+          },
+          {
+            "name": "Mutation score (tests/EsbDemo.Web.Tests.Unit)",
+            "value": 66.67,
             "unit": "%"
           }
         ]
