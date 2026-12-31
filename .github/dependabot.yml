@@ -20,6 +20,14 @@ updates:
       # holds back the old-slot pin (same rule as ICollection-Extensions#461).
       - dependency-name: "xunit.runner.visualstudio"
         versions: [">= 2.5.0, < 3.0.0"]
+      # Microsoft.NET.Test.Sdk 17.14.0 and every 18.x dropped netcoreapp3.1-net7.0, so those
+      # unit-test slots pin [17.13.0]. Dependabot rewrites the exact pins too (#402 moved them to
+      # 18.13.0 and the build failed), so block majors and the 17.14+ minors. The other slots still
+      # get 18.x minor and patch updates; the move to 19.x is a hand bump.
+      - dependency-name: "Microsoft.NET.Test.Sdk"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.NET.Test.Sdk"
+        versions: [">= 17.14.0, < 18.0.0"]
 
   # Keep third-party GitHub Actions pinned in workflows up to date.
   - package-ecosystem: "github-actions"
