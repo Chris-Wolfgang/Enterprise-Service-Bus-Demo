@@ -36,11 +36,13 @@ builder.Services.AddDbContextFactory<CustomerPortalDbContext>(o => o.UseInMemory
 builder.Services.AddDbContextFactory<DataWarehouseDbContext>(o => o.UseInMemoryDatabase("DataWarehouse"));
 
 var app = builder.Build();
+// Lets a shutdown requested during startup cancel the startup work below.
+var stopping = app.Lifetime.ApplicationStopping;
 
 var configService = app.Services.GetRequiredService<ConfigService>();
 try
 {
-    await configService.LoadAsync().ConfigureAwait(false);
+    await configService.LoadAsync(stopping).ConfigureAwait(false);
 }
 catch (InvalidOperationException ex)
 {
@@ -50,16 +52,16 @@ catch (InvalidOperationException ex)
 }
 
 // Start the transport with every app's subscriptions before anything publishes.
-await app.Services.GetRequiredService<MonitorService>().StartAsync().ConfigureAwait(false);
+await app.Services.GetRequiredService<MonitorService>().StartAsync(stopping).ConfigureAwait(false);
 
 var scope = app.Services.CreateAsyncScope();
 await using (scope.ConfigureAwait(false))
 {
-    await scope.ServiceProvider.GetRequiredService<CrmDbContext>().Database.EnsureCreatedAsync().ConfigureAwait(false);
-    await scope.ServiceProvider.GetRequiredService<ErpDbContext>().Database.EnsureCreatedAsync().ConfigureAwait(false);
-    await scope.ServiceProvider.GetRequiredService<ECommerceDbContext>().Database.EnsureCreatedAsync().ConfigureAwait(false);
-    await scope.ServiceProvider.GetRequiredService<CustomerPortalDbContext>().Database.EnsureCreatedAsync().ConfigureAwait(false);
-    await scope.ServiceProvider.GetRequiredService<DataWarehouseDbContext>().Database.EnsureCreatedAsync().ConfigureAwait(false);
+    await scope.ServiceProvider.GetRequiredService<CrmDbContext>().Database.EnsureCreatedAsync(stopping).ConfigureAwait(false);
+    await scope.ServiceProvider.GetRequiredService<ErpDbContext>().Database.EnsureCreatedAsync(stopping).ConfigureAwait(false);
+    await scope.ServiceProvider.GetRequiredService<ECommerceDbContext>().Database.EnsureCreatedAsync(stopping).ConfigureAwait(false);
+    await scope.ServiceProvider.GetRequiredService<CustomerPortalDbContext>().Database.EnsureCreatedAsync(stopping).ConfigureAwait(false);
+    await scope.ServiceProvider.GetRequiredService<DataWarehouseDbContext>().Database.EnsureCreatedAsync(stopping).ConfigureAwait(false);
 
     // Offer the seeded customers in the app panel's customer pickers. The ERP customer master is
     // the system of record for customer numbers.
@@ -68,7 +70,7 @@ await using (scope.ConfigureAwait(false))
         .GetRequiredService<ErpDbContext>()
         .CustMast
         .AsNoTracking()
-        .ToListAsync()
+        .ToListAsync(stopping)
         .ConfigureAwait(false);
     foreach (var cust in erpCustomers)
     {
